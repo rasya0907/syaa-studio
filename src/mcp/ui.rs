@@ -48,6 +48,53 @@ fn id_lang() -> bool {
     rustudio_core::i18n::language_id() != "en"
 }
 
+/// Ellipsizes to a MEASURED width (v16.3): fixed-width rows (tabs,
+/// chips, cards) painted long labels past their container edge.
+fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> String {
+    if max_w <= 8.0 {
+        return String::new();
+    }
+    let painter = ui.painter();
+    if painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    let mut best = "…".to_string();
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cand: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
+        if painter.layout_no_wrap(cand.clone(), font.clone(), Color32::WHITE).size().x <= max_w {
+            best = cand;
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    best
+}
+
+/// Inserts zero-width break opportunities into long unbroken runs
+/// (URL / token / path / JSON) so wrapped labels can actually break
+/// inside their box instead of overflowing it (v16.3). Display only:
+/// copy actions always use the original string.
+fn breakable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    let mut run = 0usize;
+    for c in text.chars() {
+        out.push(c);
+        if c.is_whitespace() {
+            run = 0;
+        } else {
+            run += 1;
+            if run % 10 == 0 {
+                out.push('\u{200b}');
+            }
+        }
+    }
+    out
+}
+
 // v10.2 anti-flicker: NO entrance/tab fade at all. The old timestamp fade
 // reset every ~1 s (blink + ghost); v10 made it return 1.0, v10.2 deletes
 // the mechanism so the panel is opaque from the first frame, always.
@@ -697,10 +744,11 @@ impl Editor {
             rustudio_engine::ti::paint(p, icon_r, tab.icon(), icon_col);
 
             let text_col = if selected { on_accent() } else { brand_cream() };
+            let tab_text = ellipsize(ui, tab.label(), FontId::proportional(13.0), r.width() - 38.0 - 34.0);
             p.text(
                 Pos2::new(r.min.x + 38.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
-                tab.label(),
+                tab_text,
                 FontId::proportional(13.0),
                 text_col,
             );
@@ -751,7 +799,9 @@ impl Editor {
                 tab.label().to_string()
             };
             let font = if selected { FontId::proportional(12.5) } else { FontId::proportional(12.0) };
-            p.text(pill.center(), egui::Align2::CENTER_CENTER, label, font, col);
+            let shown = ellipsize(ui, &label, font.clone(), pill.width() - 10.0);
+            p.text(pill.center(), egui::Align2::CENTER_CENTER, shown, font, col);
+            let resp = resp.on_hover_text(label);
             if resp.clicked() {
                 self.mcp.tab = tab;
             }
@@ -865,13 +915,13 @@ impl Editor {
                     crate::icons::logo(ui, 34.0);
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("Syaa Studio MCP")
-                                .size(14.5)
-                                .strong()
-                                .color(brand_cream()),
-                        );
-                        ui.add(egui::Label::new(RichText::new(text).size(11.5).color(brand_dim())).truncate());
+                        // Reserve room for the status badge on the right
+                        // so title/status truncate instead of sliding
+                        // under / past it (v16.3).
+                        ui.set_max_width((ui.available_width() - 150.0).max(90.0));
+                        ui.add(egui::Label::new(RichText::new("Syaa Studio MCP").size(14.5).strong().color(brand_cream())).truncate());
+                        ui.add(egui::Label::new(RichText::new(&text).size(11.5).color(brand_dim())).truncate())
+                            .on_hover_text(&text);
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::Frame::NONE
@@ -889,6 +939,7 @@ impl Editor {
                     });
                 });
                 ui.add_space(10.0);
+                let chips_w = ui.available_width();
                 ui.horizontal_wrapped(|ui| {
                     for (k, v) in [
                         (if id_lang() { "Relay" } else { "Relay" }, host),
@@ -907,11 +958,10 @@ impl Editor {
                             .corner_radius(CornerRadius::same(10))
                             .inner_margin(egui::Margin::symmetric(9, 4))
                             .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(format!("{k}: {v}"))
-                                        .size(11.5)
-                                        .color(brand_cream()),
-                                );
+                                let full = format!("{k}: {v}");
+                                let shown = ellipsize(ui, &full, FontId::proportional(11.5), (chips_w - 24.0).max(60.0));
+                                ui.add(egui::Label::new(RichText::new(shown).size(11.5).color(brand_cream())).truncate())
+                                    .on_hover_text(full);
                             });
                         ui.add_space(6.0);
                     }
@@ -1023,12 +1073,17 @@ impl Editor {
                         }
                         let confirm_key = egui::Id::new("mcp_account_regen_confirm");
                         let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_key)).unwrap_or(false);
+                        // Short confirm label (v16.3): the long sentence
+                        // overflowed the button row on narrow screens;
+                        // full warning lives in the tooltip.
                         let regen_lbl = if confirming {
-                            if id_lang() { "Yakin? Token lama + AI terpasang putus" } else { "Sure? Old token + paired AIs disconnect" }
+                            if id_lang() { "Yakin? AI putus" } else { "Sure? AIs disconnect" }
                         } else {
                             "Regenerate Token"
                         };
-                        if secondary_small_btn(ui, regen_lbl, touch_sized).clicked() {
+                        if secondary_small_btn(ui, regen_lbl, touch_sized)
+                            .on_hover_text(if id_lang() { "Token lama + AI terpasang akan putus" } else { "Old token + paired AIs will disconnect" })
+                            .clicked() {
                             if confirming {
                                 ui.ctx().data_mut(|d| d.insert_temp(confirm_key, false));
                                 self.mcp.account_regenerate();
@@ -1055,13 +1110,13 @@ impl Editor {
                     ui.add(egui::TextEdit::singleline(&mut old_code)
                         .password(!show)
                         .hint_text(if id_lang() { "Kode MCP lama (kosongkan kalau lupa, pakai token)" } else { "Old Kode MCP (leave empty if forgotten, uses token)" })
-                        .desired_width(280.0));
+                        .desired_width(ui.available_width().min(280.0)));
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut new_code)
                             .password(!show)
                             .hint_text(if id_lang() { "Kode MCP baru (min 8 karakter)" } else { "New Kode MCP (min 8 characters)" })
-                            .desired_width(240.0));
+                            .desired_width(ui.available_width().min(240.0)));
                         if secondary_small_btn(ui, if id_lang() { "Acak" } else { "Random" }, touch_sized).clicked() {
                             new_code = random_mcp_code();
                         }
@@ -1102,7 +1157,7 @@ impl Editor {
                     ui.add(egui::TextEdit::singleline(&mut code)
                         .password(!show)
                         .hint_text(if id_lang() { "Kode MCP (min 8 karakter)" } else { "Kode MCP (min 8 characters)" })
-                        .desired_width(240.0));
+                        .desired_width(ui.available_width().min(240.0)));
                     if secondary_small_btn(ui, if id_lang() { "Acak" } else { "Random" }, touch_sized).clicked() {
                         code = random_mcp_code();
                         confirm = code.clone();
@@ -1115,7 +1170,7 @@ impl Editor {
                 ui.add(egui::TextEdit::singleline(&mut confirm)
                     .password(!show)
                     .hint_text(if id_lang() { "Ulangi Kode MCP" } else { "Repeat Kode MCP" })
-                    .desired_width(240.0));
+                    .desired_width(ui.available_width().min(240.0)));
                 ui.add_space(6.0);
                 let valid = code.chars().count() >= 8 && code == confirm;
                 if secondary_small_btn(ui, if id_lang() { "Simpan & Buat Alamat" } else { "Save & Create Address" }, touch_sized).clicked() && valid {
@@ -1153,7 +1208,7 @@ impl Editor {
                     ui.add(egui::TextEdit::singleline(&mut code)
                         .password(!show)
                         .hint_text("Kode MCP")
-                        .desired_width(240.0));
+                        .desired_width(ui.available_width().min(240.0)));
                     if secondary_small_btn(ui, if show { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
                         ui.ctx().data_mut(|d| d.insert_temp(show_id, !show));
                     }
@@ -1399,7 +1454,16 @@ impl Editor {
                     for c in oauth {
                         card_frame(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(&c.name).size(12.5).color(brand_cream()));
+                                let name_w = (ui.available_width() - 92.0).max(80.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(name_w, 20.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_max_width(name_w);
+                                        ui.add(egui::Label::new(RichText::new(&c.name).size(12.5).color(brand_cream())).truncate())
+                                            .on_hover_text(&c.name);
+                                    },
+                                );
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if secondary_small_btn(ui, "Revoke", touch_sized).clicked() {
                                         w.revoke_client(&c.client_id);
@@ -1470,7 +1534,17 @@ impl Editor {
                         ui.add_space(8.0);
                     }
                     let selected = active_preset == Some(preset);
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, 64.0), Sense::click());
+                    // Height follows the wrapped description (v16.3):
+                    // fixed 64 pt let 3-line descriptions paint past
+                    // the card bottom on narrow widths.
+                    let desc_probe = ui.painter().layout(
+                        preset_desc(preset).to_string(),
+                        FontId::proportional(11.0),
+                        brand_dim(),
+                        card_w - 28.0,
+                    );
+                    let card_h = (38.0 + desc_probe.size().y).max(64.0);
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, card_h), Sense::click());
                     let p = ui.painter();
                     if selected {
                         crate::mobile_ui::paint_brand_surface(p, r, 14, resp.is_pointer_button_down_on());
@@ -1482,7 +1556,7 @@ impl Editor {
                     p.text(
                         Pos2::new(r.min.x + 14.0, r.min.y + 18.0),
                         egui::Align2::LEFT_CENTER,
-                        if selected { format!("✓ {label}") } else { label.to_string() },
+                        ellipsize(ui, &if selected { format!("✓ {label}") } else { label.to_string() }, FontId::proportional(13.5), r.width() - 28.0),
                         FontId::proportional(13.5),
                         if selected { on_accent() } else { brand_cream() },
                     );
@@ -1718,6 +1792,7 @@ impl Editor {
 
     fn mcp_activity_ui(&mut self, ui: &mut egui::Ui, touch_sized: bool) {
         if !self.mcp.presence.cursors.is_empty() {
+            let chips_w = ui.available_width();
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(if id_lang() { "AI hadir:" } else { "AI present:" }).size(12.0).color(brand_dim()));
                 for c in &self.mcp.presence.cursors {
@@ -1731,7 +1806,10 @@ impl Editor {
                             ui.horizontal(|ui| {
                                 let (dr, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                                 ui.painter().circle_filled(dr.center(), 4.0, Color32::from_rgb(r, g, b));
-                                ui.label(RichText::new(format!("{} · {}", c.display, c.label)).size(11.5).color(brand_cream()));
+                                let full = format!("{} · {}", c.display, c.label);
+                                let shown = ellipsize(ui, &full, FontId::proportional(11.5), (chips_w - 64.0).max(60.0));
+                                ui.add(egui::Label::new(RichText::new(shown).size(11.5).color(brand_cream())).truncate())
+                                    .on_hover_text(full);
                             });
                         });
                     ui.add_space(6.0);
@@ -1775,20 +1853,21 @@ impl Editor {
             });
 
             card_frame(ui, |ui| {
-                let head = format!("{}  [{}]  {}  ·  {}  ·  {ms}", a.at, badge, a.tool, a.client);
+                let client_short: String = a.client.chars().take(18).collect();
+                let head = format!("{}  [{}]  {}  ·  {}  ·  {ms}", a.at, badge, a.tool, client_short);
                 let row_col = if a.ok == Some(false) { theme::error() } else { col };
                 egui::CollapsingHeader::new(RichText::new(head).color(row_col).monospace().size(12.0))
                     .id_salt(("mcp_act", a.id))
                     .show(ui, |ui| {
                         ui.add_space(4.0);
                         ui.label(RichText::new("Arguments").size(11.0).color(brand_dim()));
-                        ui.label(RichText::new(&a.args).monospace().size(11.5).color(brand_cream()));
+                        ui.add(egui::Label::new(RichText::new(breakable(&a.args)).monospace().size(11.5).color(brand_cream())).wrap());
                         if a.ok.is_some() {
                             ui.add_space(4.0);
                             ui.label(RichText::new("Result").size(11.0).color(brand_dim()));
                             let mut r = a.result.clone();
                             clip_text(&mut r, 1500);
-                            ui.label(RichText::new(r).monospace().size(11.5).color(brand_cream()));
+                            ui.add(egui::Label::new(RichText::new(breakable(&r)).monospace().size(11.5).color(brand_cream())).wrap());
                         } else if waiting {
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
@@ -1831,10 +1910,10 @@ impl Editor {
                     .stroke(Stroke::new(1.0, brand_border())),
             )
             .show(ctx, |ui| {
-                ui.label(RichText::new(format!("{} wants to connect via MCP (OAuth 2.1)", req.client_name)).size(14.5).strong().color(brand_cream()));
+                ui.add(egui::Label::new(RichText::new(format!("{} wants to connect via MCP (OAuth 2.1)", req.client_name)).size(14.5).strong().color(brand_cream())).wrap());
                 if !req.client_id.is_empty() {
                     ui.add_space(2.0);
-                    ui.label(RichText::new(format!("Client ID: {}", req.client_id)).size(11.5).color(brand_dim()));
+                    ui.add(egui::Label::new(RichText::new(breakable(&format!("Client ID: {}", req.client_id))).size(11.5).color(brand_dim())).wrap());
                 }
                 ui.add_space(8.0);
                 ui.label(
@@ -1904,7 +1983,7 @@ impl Editor {
             win.default_pos(def_pos)
         };
         win.show(ctx, |ui| {
-                ui.label(RichText::new(format!("{client} wants to run {tool}")).size(14.5).strong().color(brand_cream()));
+                ui.add(egui::Label::new(RichText::new(format!("{client} wants to run {tool}")).size(14.5).strong().color(brand_cream())).wrap());
                 if live {
                     ui.add_space(6.0);
                     warning_banner(ui, "This place is a live Team Create session: this change reaches every collaborator.");
@@ -1912,7 +1991,7 @@ impl Editor {
                 ui.add_space(8.0);
                 card_frame(ui, |ui| {
                     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                        ui.label(RichText::new(&args).monospace().size(11.5).color(brand_cream()));
+                        ui.add(egui::Label::new(RichText::new(breakable(&args)).monospace().size(11.5).color(brand_cream())).wrap());
                     });
                 });
                 ui.add_space(6.0);
@@ -1952,7 +2031,7 @@ impl Editor {
 // ------------------------------------------------------------------ Studio Layout Primitives (matching game_settings_ui)
 
 fn section_heading(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).size(14.5).strong().color(brand_cream()));
+    ui.add(egui::Label::new(RichText::new(title).size(14.5).strong().color(brand_cream())).wrap());
 }
 
 fn section_divider(ui: &mut egui::Ui) {
@@ -2060,7 +2139,8 @@ fn mono_pill_box(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(mask_bearer(text)).monospace().size(12.0).color(brand_cream())).wrap());
+            ui.set_max_width(ui.available_width().max(60.0));
+            ui.add(egui::Label::new(RichText::new(breakable(&mask_bearer(text))).monospace().size(12.0).color(brand_cream())).wrap());
         });
 }
 
@@ -2091,7 +2171,18 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
     let display = mask_bearer(text);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).size(13.0).strong().color(brand_cream()));
+            // Reserve the Copy button's width (v16.3): long card titles
+            // pushed Copy past the card edge / painted over it.
+            let title_w = (ui.available_width() - 84.0).max(80.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(title_w, 20.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_max_width(title_w);
+                    ui.add(egui::Label::new(RichText::new(title).size(13.0).strong().color(brand_cream())).truncate())
+                        .on_hover_text(title);
+                },
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let lbl = if is_recently_copied(ui.ctx(), title) { "Copied!" } else { "Copy" };
                 if secondary_small_btn(ui, lbl, touch_sized).clicked() {
@@ -2109,16 +2200,16 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    egui::ScrollArea::horizontal()
-                        .id_salt(("mcp_snippet_hscroll", title))
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&display).monospace().size(11.5).color(brand_cream()),
-                                )
-                                .extend(),
-                            );
-                        });
+                    // Wrap inside the card (v16.3) instead of a sideways
+                    // scroll that read as text spilling out of the UI;
+                    // breakable() lets long URL/token lines wrap too.
+                    // Copy still copies the untouched original.
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(breakable(&display)).monospace().size(11.5).color(brand_cream()),
+                        )
+                        .wrap(),
+                    );
                 });
         } else {
             let mut t = display.clone();
@@ -2126,7 +2217,7 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
                 egui::TextEdit::multiline(&mut t)
                     .font(egui::TextStyle::Monospace)
                     .desired_rows(rows)
-                    .desired_width(f32::INFINITY),
+                    .desired_width(ui.available_width()),
             );
         }
     });
@@ -2139,7 +2230,7 @@ fn warning_banner(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(theme::warn())).wrap());
+            ui.add(egui::Label::new(RichText::new(breakable(text)).size(11.5).color(theme::warn())).wrap());
         });
 }
 
@@ -2151,7 +2242,7 @@ fn info_banner(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(brand_cream())).wrap());
+            ui.add(egui::Label::new(RichText::new(breakable(text)).size(11.5).color(brand_cream())).wrap());
         });
 }
 

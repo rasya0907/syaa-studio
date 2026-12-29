@@ -145,6 +145,33 @@ fn display_name(name: &str) -> String {
     s
 }
 
+/// Ellipsizes `text` to a MEASURED width (v16.3): char-count truncation
+/// let wide glyphs / long instance names paint past the pill edge, and
+/// the hard clip cut words mid-letter with no ellipsis.
+fn ellipsize(painter: &egui::Painter, text: &str, font: FontId, max_w: f32) -> String {
+    if max_w <= 8.0 {
+        return String::new();
+    }
+    let full = painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE);
+    if full.size().x <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    let mut best = "…".to_string();
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cand: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
+        if painter.layout_no_wrap(cand.clone(), font.clone(), Color32::WHITE).size().x <= max_w {
+            best = cand;
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    best
+}
+
 impl Presence {
     fn cursor_mut(&mut self, client: &str, spawn: Pos2) -> &mut AiCursor {
         if let Some(i) = self.cursors.iter().position(|c| c.name == client) {
@@ -630,27 +657,36 @@ impl crate::app::Editor {
                 col(1.0),
                 Stroke::NONE,
             ));
-            // Name + action pill beside the arrow.
-            let text = if c.label.is_empty() {
+            // Name + action pill beside the arrow. Measured ellipsis
+            // (v16.3): the old 30-char cut had no ellipsis and a wide
+            // name + label could make the pill wider than the screen.
+            let pad = Vec2::new(5.0, 2.0);
+            let (brand, _mono, _bc, _bc2) = brand_for(&c.name);
+            let mini = avatar_texture(ctx, &brand);
+            let mini_w = if mini.is_some() { 14.0 } else { 0.0 };
+            let raw_text = if c.label.is_empty() {
                 c.display.clone()
             } else {
-                let short: String = c.label.chars().take(30).collect();
-                format!("{} · {}", c.display, short)
+                format!("{} · {}", c.display, c.label)
             };
+            let max_text_w = (screen.width() - 24.0 - pad.x * 2.0 - mini_w).clamp(60.0, 250.0);
+            let text = ellipsize(&painter, &raw_text, FontId::proportional(9.5), max_text_w);
             let galley = painter.layout_no_wrap(
                 text,
                 FontId::proportional(9.5),
                 Color32::WHITE,
             );
-            let pad = Vec2::new(5.0, 2.0);
-            let (brand, _mono, _bc, _bc2) = brand_for(&c.name);
-            let mini = avatar_texture(ctx, &brand);
-            let mini_w = if mini.is_some() { 14.0 } else { 0.0 };
             let mut pill_min = pos + Vec2::new(10.0, 9.0);
             let pill_size = Vec2::new(galley.size().x + pad.x * 2.0 + mini_w, (galley.size().y + pad.y * 2.0).max(16.0));
-            pill_min.x = pill_min.x.min(screen.max.x - pill_size.x - 6.0);
-            pill_min.y = pill_min.y.min(screen.max.y - pill_size.y - 6.0);
-            let pill = Rect::from_min_size(pill_min.max(screen.min + Vec2::splat(4.0)), pill_size);
+            pill_min.x = pill_min
+                .x
+                .min(screen.max.x - pill_size.x - 6.0)
+                .max(screen.min.x + 4.0);
+            pill_min.y = pill_min
+                .y
+                .min(screen.max.y - pill_size.y - 6.0)
+                .max(screen.min.y + 4.0);
+            let pill = Rect::from_min_size(pill_min, pill_size);
             painter.rect_filled(pill, CornerRadius::same(8), col(0.92));
             if let Some(tex) = &mini {
                 let c0 = pill.min + Vec2::new(8.5, pill.height() * 0.5);
@@ -989,20 +1025,36 @@ impl crate::app::Editor {
             .first()
             .map(|r| (r.0.clone(), r.4.clone()))
             .unwrap_or_default();
-        let mut text = if expanded {
-            let mut st: String = status.chars().take(38).collect();
-            if total > 1 {
-                st = format!("{st}  +{}", total - 1);
-            }
-            format!("{brand} · {st}")
+        // Reserve room for the other AI orbs beside the pill so the
+        // whole centred group stays on screen (v16.3).
+        let others_reserve = rows.len().saturating_sub(1) as f32 * 52.0;
+        let max_w = (screen.width() - 32.0 - others_reserve).clamp(160.0, 480.0);
+        // Measured ellipsis (v16.3): the old 38-char cut still painted
+        // past the pill on narrow screens / wide glyphs and was hard-
+        // clipped mid-word. The "+n" suffix always survives.
+        let suffix = if expanded && total > 1 {
+            format!("  +{}", total - 1)
+        } else {
+            String::new()
+        };
+        let base = if expanded {
+            format!("{brand} · {status}")
         } else {
             brand.clone()
         };
-        if text.is_empty() {
+        let font = FontId::proportional(14.5);
+        let suffix_w = painter
+            .layout_no_wrap(suffix.clone(), font.clone(), Color32::WHITE)
+            .size()
+            .x;
+        let mut text = format!(
+            "{}{suffix}",
+            ellipsize(&painter, &base, font.clone(), (max_w - FULL_H - 38.0 - suffix_w).max(40.0))
+        );
+        if text.trim().is_empty() {
             text = "AI".into();
         }
-        let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(14.5), Color32::WHITE);
-        let max_w = (screen.width() - 32.0).clamp(200.0, 480.0);
+        let galley = painter.layout_no_wrap(text.clone(), font, Color32::WHITE);
         // Orb width = height; pill fits avatar + text + padding.
         let target_w = if expanded {
             (galley.size().x + FULL_H + 38.0).clamp(FULL_H + 120.0, max_w)
@@ -1104,7 +1156,7 @@ impl crate::app::Editor {
             } else {
                 painter.circle_filled(av_c, av_r, rgba(*col, 1.0));
                 painter.circle_filled(av_c + Vec2::new(av_r * 0.4, -av_r * 0.4), av_r * 0.55, rgba(*col2, 0.55));
-                painter.text(av_c, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(av_r * 0.95), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+                painter.text(av_c, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(av_r * if mono.len() > 1 { 0.72 } else { 0.95 }), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             }
             let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
             let dot = av_c + Vec2::new(av_r * 0.72, av_r * 0.72);
@@ -1120,7 +1172,12 @@ impl crate::app::Editor {
                 if a <= 0.01 || txt.is_empty() {
                     return;
                 }
-                let g = painter.layout_no_wrap(txt.to_string(), FontId::proportional(14.5), Color32::WHITE);
+                // During the morph the pill is narrower than the final
+                // text: ellipsize to the CURRENT width so glyphs never
+                // paint past the rounded edge / hard-clip mid-word.
+                let avail = (pill.max.x - tx - 14.0).max(0.0);
+                let shown = ellipsize(&painter, txt, FontId::proportional(14.5), avail);
+                let g = painter.layout_no_wrap(shown, FontId::proportional(14.5), Color32::WHITE);
                 clip.galley(
                     Pos2::new(tx, cy - g.size().y * 0.5 + dy),
                     g,
@@ -1145,7 +1202,7 @@ impl crate::app::Editor {
             } else {
                 painter.circle_filled(centre, r, rgba(*col, 1.0));
                 painter.circle_filled(centre + Vec2::new(r * 0.4, -r * 0.4), r * 0.55, rgba(*col2, 0.55));
-                painter.text(centre, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(r * 0.95), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+                painter.text(centre, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(r * if mono.len() > 1 { 0.72 } else { 0.95 }), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             }
         }
 

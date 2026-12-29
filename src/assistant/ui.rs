@@ -1523,10 +1523,12 @@ impl Editor {
                                 if selected { pill_bg() } else { theme::hover_bg() },
                             );
                         }
-                        let g = ui.painter().layout_no_wrap(
-                            label,
+                        let g = layout_ellipsized_single_line(
+                            ui.painter(),
+                            &label,
                             FontId::proportional(12.5),
                             if selected { text_bright() } else { theme::text() },
+                            (W - 26.0 - 16.0).max(12.0),
                         );
                         ui.painter().galley(
                             Pos2::new(r.min.x + 8.0, r.center().y - g.size().y / 2.0),
@@ -1707,9 +1709,16 @@ impl Editor {
                         }
                         for s in &skills_now {
                             let mut on = !skills_off.contains(&s.name);
+                            let name_g = layout_ellipsized_single_line(
+                                ui.painter(),
+                                &s.name,
+                                FontId::proportional(12.0),
+                                theme::text(),
+                                (row_w - 28.0).max(40.0),
+                            );
                             let resp = ui
-                                .checkbox(&mut on, RichText::new(&s.name).size(12.0))
-                                .on_hover_text(&s.description);
+                                .checkbox(&mut on, RichText::new(name_g.text().to_string()).size(12.0))
+                                .on_hover_text(format!("{}\n{}", s.name, s.description));
                             if resp.changed() {
                                 toggle_skill = Some((s.name.clone(), on));
                             }
@@ -2537,10 +2546,12 @@ impl Editor {
                                 for (idx, att) in self.assistant.pending_attachments.iter().enumerate() {
                                     let icon = if att.is_image { "photo" } else { "file-text" };
                                     let short_name = truncate_label(&att.name, 22);
-                                    let g = ui.painter().layout_no_wrap(
-                                        short_name,
+                                    let g = layout_ellipsized_single_line(
+                                        ui.painter(),
+                                        &short_name,
                                         FontId::proportional(11.5),
                                         text_bright(),
+                                        (card_inner_w - 42.0).max(12.0),
                                     );
                                     let chip_w = (g.size().x + 42.0).min(card_inner_w);
                                     let (cr, _) = ui.allocate_exact_size(Vec2::new(chip_w, 24.0), Sense::hover());
@@ -2652,20 +2663,24 @@ impl Editor {
                                             cmd.icon,
                                             if is_sel { theme::select() } else { text_muted() },
                                         );
-                                        let cmd_galley = row_painter.layout_no_wrap(
-                                            cmd.command.to_string(),
+                                        let cmd_galley = layout_ellipsized_single_line(
+                                            &row_painter,
+                                            cmd.command,
                                             FontId::monospace(11.5),
                                             text_bright(),
+                                            (rect.width() - 34.0).max(12.0),
                                         );
                                         row_painter.galley(
                                             Pos2::new(rect.min.x + 26.0, rect.min.y + 4.0),
                                             cmd_galley,
                                             text_bright(),
                                         );
-                                        let desc_galley = row_painter.layout_no_wrap(
-                                            cmd.description.to_string(),
+                                        let desc_galley = layout_ellipsized_single_line(
+                                            &row_painter,
+                                            cmd.description,
                                             FontId::proportional(10.5),
                                             text_muted(),
+                                            (rect.width() - 34.0).max(12.0),
                                         );
                                         row_painter.galley(
                                             Pos2::new(rect.min.x + 26.0, rect.min.y + 19.5),
@@ -2954,15 +2969,19 @@ impl Editor {
                                                     if sel { pill_bg() } else { theme::hover_bg() },
                                                 );
                                             }
-                                            let g1 = ui.painter().layout_no_wrap(
-                                                m.label().into(),
+                                            let g1 = layout_ellipsized_single_line(
+                                                ui.painter(),
+                                                m.label(),
                                                 FontId::proportional(12.5),
                                                 text_bright(),
+                                                (W - 16.0).max(12.0),
                                             );
-                                            let g2 = ui.painter().layout_no_wrap(
-                                                desc.into(),
+                                            let g2 = layout_ellipsized_single_line(
+                                                ui.painter(),
+                                                desc,
                                                 FontId::proportional(10.5),
                                                 text_muted(),
+                                                (W - 16.0).max(12.0),
                                             );
                                             ui.painter().galley(
                                                 Pos2::new(r.min.x + 8.0, r.min.y + 4.0),
@@ -3062,15 +3081,19 @@ impl Editor {
                                                     if sel { pill_bg() } else { theme::hover_bg() },
                                                 );
                                             }
-                                            let g1 = ui.painter().layout_no_wrap(
-                                                opt.label().into(),
+                                            let g1 = layout_ellipsized_single_line(
+                                                ui.painter(),
+                                                opt.label(),
                                                 FontId::proportional(12.5),
                                                 text_bright(),
+                                                (W - 36.0).max(12.0),
                                             );
-                                            let g2 = ui.painter().layout_no_wrap(
-                                                opt.description().into(),
+                                            let g2 = layout_ellipsized_single_line(
+                                                ui.painter(),
+                                                opt.description(),
                                                 FontId::proportional(10.5),
                                                 text_muted(),
+                                                (W - 36.0).max(12.0),
                                             );
                                             ui.painter().galley(
                                                 Pos2::new(r.min.x + 8.0, r.min.y + 3.0),
@@ -3893,8 +3916,18 @@ fn layout_ellipsized_single_line(
     max_w: f32,
 ) -> std::sync::Arc<egui::Galley> {
     let full = painter.layout_no_wrap(text.to_string(), font.clone(), color);
-    if full.size().x <= max_w || max_w <= 12.0 {
+    if full.size().x <= max_w {
         return full;
+    }
+    if max_w <= 12.0 {
+        // v16.3: was returning the FULL text here, painting far past
+        // a tiny container. Ellipsis (or nothing) is the honest fit.
+        let dots = painter.layout_no_wrap("…".to_string(), font, color);
+        return if dots.size().x <= max_w {
+            dots
+        } else {
+            painter.layout_no_wrap(String::new(), FontId::proportional(1.0), color)
+        };
     }
     let chars: Vec<char> = text.chars().collect();
     let mut lo = 0usize;
@@ -3957,10 +3990,16 @@ fn render_user_bubble(ui: &mut egui::Ui, text: &str, attachment_labels: &[String
                                 } else {
                                     "file-text"
                                 };
-                                let g = ui.painter().layout_no_wrap(
-                                    truncate_label(name, 24),
+                                // Ellipsize to the chip's real width
+                                // (v16.3): the allocated chip was clamped
+                                // to text_w but the galley was not, so
+                                // names painted past the chip edge.
+                                let g = layout_ellipsized_single_line(
+                                    ui.painter(),
+                                    &truncate_label(name, 24),
                                     FontId::proportional(11.0),
                                     text_bright(),
+                                    (text_w - 24.0).max(12.0),
                                 );
                                 let (r, _) = ui.allocate_exact_size(
                                     Vec2::new((g.size().x + 24.0).min(text_w), 20.0),
@@ -4849,15 +4888,19 @@ fn starter_chip(ui: &mut egui::Ui, icon: &str, label: &str) -> egui::Response {
         .rect_stroke(r, 8.0, Stroke::new(1.0, border), StrokeKind::Inside);
     let ir = Rect::from_center_size(Pos2::new(r.min.x + 17.0, r.center().y), Vec2::splat(14.0));
     ti::paint(ui.painter(), ir, icon, text_muted());
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(12.5), theme::text());
+    let g = layout_ellipsized_single_line(
+        ui.painter(),
+        label,
+        FontId::proportional(12.5),
+        theme::text(),
+        (r.width() - 42.0).max(12.0),
+    );
     ui.painter().galley(
         Pos2::new(r.min.x + 32.0, r.center().y - g.size().y / 2.0),
         g,
         theme::text(),
     );
-    resp
+    resp.on_hover_text(label)
 }
 
 fn icon_btn(
@@ -5131,10 +5174,17 @@ fn question_option_button(
 }
 
 fn pill_button(ui: &mut egui::Ui, label: &str, bg: Color32, fg: Color32) -> egui::Response {
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(12.0), fg);
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 20.0, 26.0), Sense::click());
+    // Clamp to the row's remaining width (v16.3): unbounded text width
+    // let long labels push the pill past the panel edge.
+    let max_w = ui.available_width().max(40.0);
+    let g = layout_ellipsized_single_line(
+        ui.painter(),
+        label,
+        FontId::proportional(12.0),
+        fg,
+        (max_w - 20.0).max(12.0),
+    );
+    let (r, resp) = ui.allocate_exact_size(Vec2::new((g.size().x + 20.0).min(max_w), 26.0), Sense::click());
     let fill = if resp.hovered() {
         if bg == Color32::TRANSPARENT {
             pill_bg()
@@ -5154,7 +5204,7 @@ fn pill_button(ui: &mut egui::Ui, label: &str, bg: Color32, fg: Color32) -> egui
         g,
         fg,
     );
-    resp
+    resp.on_hover_text(label)
 }
 
 fn open_external_url(ctx: &egui::Context, url: &str) {
@@ -5727,15 +5777,19 @@ fn menu_row_btn(ui: &mut egui::Ui, width: f32, icon: &str, label: &str, danger: 
     let fg = if danger { theme::error() } else { theme::text() };
     let ir = Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(14.0));
     ti::paint(ui.painter(), ir, icon, if danger { theme::error() } else { text_muted() });
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.into(), FontId::proportional(12.5), fg);
+    let g = layout_ellipsized_single_line(
+        ui.painter(),
+        label,
+        FontId::proportional(12.5),
+        fg,
+        (width - 36.0).max(12.0),
+    );
     ui.painter().galley(
         Pos2::new(r.min.x + 28.0, r.center().y - g.size().y / 2.0),
         g,
         fg,
     );
-    resp.clicked()
+    resp.on_hover_text(label).clicked()
 }
 
 fn model_picker_row(
@@ -5757,12 +5811,12 @@ fn model_picker_row(
     let p = ui.painter().with_clip_rect(clip);
     let primary_col = if selected { text_bright() } else { theme::text() };
     if let Some(sub) = subtitle {
-        let g1 = p.layout_no_wrap(primary.into(), FontId::proportional(12.0), primary_col);
-        let g2 = p.layout_no_wrap(sub.into(), FontId::monospace(10.0), text_faint());
+        let g1 = layout_ellipsized_single_line(&p, primary, FontId::proportional(12.0), primary_col, clip.width().max(12.0));
+        let g2 = layout_ellipsized_single_line(&p, sub, FontId::monospace(10.0), text_faint(), clip.width().max(12.0));
         p.galley(Pos2::new(r.min.x + 8.0, r.min.y + 4.0), g1, primary_col);
         p.galley(Pos2::new(r.min.x + 8.0, r.min.y + 21.0), g2, text_faint());
     } else {
-        let g1 = p.layout_no_wrap(primary.into(), FontId::proportional(12.0), primary_col);
+        let g1 = layout_ellipsized_single_line(&p, primary, FontId::proportional(12.0), primary_col, clip.width().max(12.0));
         p.galley(
             Pos2::new(r.min.x + 8.0, r.center().y - g1.size().y / 2.0),
             g1,
@@ -6478,7 +6532,16 @@ fn render_code_block(ui: &mut egui::Ui, lang: &str, code: &str, block_idx: usize
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let lbl = if lang.is_empty() { "code" } else { lang };
-                        ui.label(RichText::new(lbl).size(11.0).color(text_muted()));
+                        let lbl_w = (ui.available_width() - 36.0).max(40.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(lbl_w, 16.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.set_max_width(lbl_w);
+                                ui.add(egui::Label::new(RichText::new(lbl).size(11.0).color(text_muted())).truncate())
+                                    .on_hover_text(lbl);
+                            },
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if icon_btn(ui, "copy", 13.0, 22.0, text_muted(), "Copy code").clicked() {
                                 ui.ctx().copy_text(code.to_string());
