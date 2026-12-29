@@ -70,6 +70,36 @@ pub struct Presence {
     edge_alpha: f32,
     /// Real typing session for the latest AI script write (v15.2).
     typing: Option<Typing>,
+    /// Screenshot FX (v17): flash + thumbnail flight into the island.
+    shot_fx: Option<ShotFx>,
+    shot_seq: u64,
+    /// Takeover wipe (v17): expanding AI-coloured mirror sweep.
+    wipe: Option<Wipe>,
+    /// Last painted island rect, the thumbnail's flight target.
+    island_rect: Option<Rect>,
+    /// Jelly squash spring kicked when the thumbnail lands (v17).
+    jelly: f32,
+    jelly_vel: f32,
+}
+
+/// One AI screenshot being shown to the person (v17).
+struct ShotFx {
+    started: Instant,
+    color: [u8; 3],
+    /// Thumbnail pixels waiting for a texture (made in paint, where
+    /// the egui context lives).
+    pending: Option<egui::ColorImage>,
+    tex: Option<egui::TextureHandle>,
+    seq: u64,
+    sfx_played: bool,
+    jelly_done: bool,
+}
+
+/// Expanding mirror sweep when an AI takes control (v17).
+struct Wipe {
+    started: Instant,
+    color: [u8; 3],
+    color2: [u8; 3],
 }
 
 /// Real typing session for an AI `set_source` (v15.2): the final
@@ -231,6 +261,29 @@ impl Presence {
     pub fn follow_to(&mut self, world: glam::Vec3) {
         self.follow_world = Some(world);
         self.follow_until = Some(Instant::now() + Duration::from_secs(6));
+    }
+
+    /// An AI screenshot just landed (v17): queue the flash + the
+    /// thumbnail flight into the island. Purely visual; the tool
+    /// result itself is untouched. A newer shot replaces the old
+    /// flight cleanly (state reset, no stacking).
+    pub fn note_screenshot(&mut self, client: &str, w: u32, h: u32, rgba: Vec<u8>) {
+        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
+            return;
+        }
+        self.shot_seq += 1;
+        self.shot_fx = Some(ShotFx {
+            started: Instant::now(),
+            color: color_for(client),
+            pending: Some(egui::ColorImage::from_rgba_unmultiplied(
+                [w as usize, h as usize],
+                &rgba,
+            )),
+            tex: None,
+            seq: self.shot_seq,
+            sfx_played: false,
+            jelly_done: false,
+        });
     }
 }
 
@@ -527,7 +580,29 @@ impl crate::app::Editor {
             return;
         }
         self.mcp_presence_edge_vfx(ctx, dt);
+        self.mcp_presence_wipe(ctx);
+        // Jelly: when the thumbnail flight lands (~0.95 s in), kick
+        // the island squash spring once (v17).
+        {
+            let p = &mut self.mcp.presence;
+            if let Some(fx) = &mut p.shot_fx {
+                if !fx.jelly_done && fx.started.elapsed().as_secs_f32() >= 0.95 {
+                    fx.jelly_done = true;
+                    p.jelly_vel += 3.2;
+                }
+            }
+            // Underdamped squash spring, sub-stepped like the island.
+            let steps = ((dt / (1.0 / 240.0)).ceil() as u32).clamp(1, 24);
+            let hstep = dt / steps as f32;
+            for _ in 0..steps {
+                let accel = 140.0 * (0.0 - p.jelly) - 2.0 * 0.32 * 11.8 * p.jelly_vel;
+                p.jelly_vel += accel * hstep;
+                p.jelly += p.jelly_vel * hstep;
+            }
+            p.jelly = p.jelly.clamp(-0.16, 0.16);
+        }
         self.mcp_presence_island(ctx, dt);
+        self.mcp_presence_shot_fx(ctx);
         if self.mcp.presence.cursors.is_empty() {
             return;
         }
@@ -928,10 +1003,17 @@ impl crate::app::Editor {
         {
             let p = &mut self.mcp.presence;
             let mut ring = false;
+            let mut wipe_cols: Option<([u8; 3], [u8; 3])> = None;
             for r in &rows {
                 let seen = p.sfx_seen.iter().find(|(b, _)| *b == r.0).map(|(_, t)| *t);
                 if r.5 < 6.0 && seen.is_none_or(|t| t.elapsed().as_secs_f32() > 20.0) {
                     ring = true;
+                    wipe_cols = Some((r.2, r.3));
+                }
+            }
+            if let Some((c1, c2)) = wipe_cols {
+                if self.mcp.settings.takeover_wipe {
+                    p.wipe = Some(Wipe { started: Instant::now(), color: c1, color2: c2 });
                 }
             }
             for r in &rows {
@@ -1011,7 +1093,7 @@ impl crate::app::Editor {
         // it never covers Home/Model or ribbon tools; cy is fixed
         // from the FULL height so the pop grows around its centre
         // instead of sliding down.
-        const FULL_H: f32 = 62.0;
+        const FULL_H: f32 = 56.0;
         let h = FULL_H * scale;
         let strip_bottom = ["tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins"]
             .iter()
@@ -1034,8 +1116,8 @@ impl crate::app::Editor {
             .unwrap_or_default();
         // Reserve room for the other AI orbs beside the pill so the
         // whole centred group stays on screen (v16.3).
-        let others_reserve = rows.len().saturating_sub(1) as f32 * 52.0;
-        let max_w = (screen.width() - 32.0 - others_reserve).clamp(160.0, 480.0);
+        let others_reserve = rows.len().saturating_sub(1) as f32 * 46.0;
+        let max_w = (screen.width() - 32.0 - others_reserve).clamp(150.0, 440.0);
         // Measured ellipsis (v16.3): the old 38-char cut still painted
         // past the pill on narrow screens / wide glyphs and was hard-
         // clipped mid-word. The "+n" suffix always survives.
@@ -1049,7 +1131,7 @@ impl crate::app::Editor {
         } else {
             brand.clone()
         };
-        let font = FontId::proportional(14.5);
+        let font = FontId::proportional(13.5);
         let suffix_w = painter
             .layout_no_wrap(suffix.clone(), font.clone(), Color32::WHITE)
             .size()
@@ -1070,10 +1152,14 @@ impl crate::app::Editor {
         };
         let p = &mut self.mcp.presence;
         if p.island_text != text {
+            // Rapid status changes mid-transition: the outgoing text
+            // is already mostly faded, so start the new transition
+            // part-way instead of popping it back to full opacity.
+            let resume = if p.island_text_t < 1.0 { 0.35 } else { 0.0 };
             p.island_prev_text = std::mem::replace(&mut p.island_text, text.clone());
-            p.island_text_t = 0.0;
+            p.island_text_t = resume;
         }
-        p.island_text_t = (p.island_text_t + dt / 0.38).min(1.0);
+        p.island_text_t = (p.island_text_t + dt / 0.52).min(1.0);
         if p.island_w < 1.0 {
             p.island_w = FULL_H * 0.70;
         }
@@ -1090,16 +1176,28 @@ impl crate::app::Editor {
         // follows the spring width, so this stays smooth mid-morph.
         let others = rows.len().saturating_sub(1) as f32;
         if others > 0.0 {
-            cx -= others * 52.0 * scale * 0.5;
+            cx -= others * 46.0 * scale * 0.5;
         }
         let raw_t = p.island_text_t.clamp(0.0, 1.0);
-        let text_t = raw_t * raw_t * (3.0 - 2.0 * raw_t);
+        // Sequential crossfade (v17): old text fades/slides out
+        // first, new text only fades in as the old is nearly gone,
+        // so two full-opacity texts never stack (the old bug).
+        let smooth = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+        let prev_a = 1.0 - smooth(raw_t / 0.42);
+        let new_a = smooth((raw_t - 0.34) / 0.66);
         let prev_text = p.island_prev_text.clone();
         // Text only once the pill is wide enough (Siri reveal),
         // smoothstepped so it fades in, never pops.
         let raw_reveal = ((w - h - 38.0) / 95.0).clamp(0.0, 1.0);
         let reveal = raw_reveal * raw_reveal * (3.0 - 2.0 * raw_reveal);
-        let pill = Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(w, h));
+        // Jelly squash (v17): thumbnail landing stretches the pill
+        // wide + short, then it wobbles back elastically.
+        let jelly = self.mcp.presence.jelly;
+        let pill = Rect::from_center_size(
+            Pos2::new(cx, cy),
+            Vec2::new(w * (1.0 + jelly), h * (1.0 - jelly * 0.72)),
+        );
+        self.mcp.presence.island_rect = Some(pill);
         let radius = CornerRadius::same((h * 0.5) as u8);
 
         // Glass body: shadow, theme glass, aurora wash, soft stroke.
@@ -1194,23 +1292,23 @@ impl crate::app::Editor {
                 // text: ellipsize to the CURRENT width so glyphs never
                 // paint past the rounded edge / hard-clip mid-word.
                 let avail = (pill.max.x - tx - 14.0).max(0.0);
-                let shown = ellipsize(&painter, txt, FontId::proportional(14.5), avail);
-                let g = painter.layout_no_wrap(shown, FontId::proportional(14.5), Color32::WHITE);
+                let shown = ellipsize(&painter, txt, FontId::proportional(13.5), avail);
+                let g = painter.layout_no_wrap(shown, FontId::proportional(13.5), Color32::WHITE);
                 clip.galley(
                     Pos2::new(tx, cy - g.size().y * 0.5 + dy),
                     g,
                     Color32::from_rgba_unmultiplied(text_col.r(), text_col.g(), text_col.b(), (255.0 * alpha * reveal * a) as u8),
                 );
             };
-            draw(&prev_text, 1.0 - text_t, -5.0 * text_t);
-            draw(&text, text_t, 5.0 * (1.0 - text_t));
+            draw(&prev_text, prev_a, -7.0 * (1.0 - prev_a));
+            draw(&text, new_a, 7.0 * (1.0 - new_a));
         }
 
         // Other AIs: small orbs beside the pill, following its morph.
         for (i, (brand_i, mono, col, col2, _st, _age)) in rows.iter().enumerate().skip(1) {
-            let r = 20.0 * scale;
+            let r = 17.0 * scale;
             let centre = Pos2::new(
-                pill.max.x + 12.0 * scale + r + (i - 1) as f32 * 52.0 * scale,
+                pill.max.x + 10.0 * scale + r + (i - 1) as f32 * 46.0 * scale,
                 cy,
             );
             painter.circle_stroke(centre, r + 2.5, Stroke::new(2.0, rgba(*col, 0.45 * pulse)));
@@ -1518,5 +1616,289 @@ impl crate::app::Editor {
             c.label = label;
             c.last = Instant::now();
         }
+    }
+}
+
+/// "Cekrek": camera shutter when an AI takes a screenshot (v17).
+/// Procedural: two short filtered-noise clicks + a soft body thock,
+/// through the same rodio path as the sringgg. Respects mute.
+#[cfg(not(target_arch = "wasm32"))]
+fn play_shutter_sfx() {
+    let _ = std::thread::Builder::new()
+        .name("syaa-ai-shutter".into())
+        .spawn(|| {
+            use std::num::NonZero;
+            const RATE: u32 = 44100;
+            let dur = 0.28f32;
+            let n = (RATE as f32 * dur) as usize;
+            let mut data = Vec::with_capacity(n * 2);
+            let mut seed: u32 = 0x9e3779b9;
+            let mut lp = 0.0f32;
+            for i in 0..n {
+                let t = i as f32 / RATE as f32;
+                // Deterministic white noise, low-passed for a click.
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let white = ((seed >> 9) as f32 / 8_388_608.0) - 1.0;
+                lp += (white - lp) * 0.55;
+                let click = |at: f32, gain: f32| {
+                    let lt = t - at;
+                    if (0.0..0.05).contains(&lt) {
+                        lp * gain * (-lt * 160.0).exp()
+                    } else {
+                        0.0
+                    }
+                };
+                let thock = (std::f32::consts::TAU * 190.0 * t).sin()
+                    * 0.35
+                    * (-t * 55.0).exp();
+                let v = click(0.0, 0.9) + click(0.085, 0.65) + thock;
+                let s = (v * 0.5).clamp(-1.0, 1.0);
+                data.push(s);
+                data.push(s);
+            }
+            let buf = rodio::buffer::SamplesBuffer::new(
+                NonZero::new(2).unwrap(),
+                NonZero::new(RATE).unwrap(),
+                data,
+            );
+            let Ok(mut sink) = rodio::DeviceSinkBuilder::open_default_sink() else {
+                return;
+            };
+            sink.log_on_drop(false);
+            let player = rodio::Player::connect_new(sink.mixer());
+            player.set_volume(0.6);
+            player.append(buf);
+            player.sleep_until_end();
+        });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn play_shutter_sfx() {}
+
+impl crate::app::Editor {
+    /// Takeover wipe (v17): an AI-coloured mirror sweep expanding
+    /// from the island across the whole screen when an AI first
+    /// takes control, then fading to leave only the edge glow.
+    /// Polite alpha, ~0.95 s, never blocks input (foreground paint).
+    fn mcp_presence_wipe(&mut self, ctx: &egui::Context) {
+        if !self.mcp.settings.takeover_wipe {
+            self.mcp.presence.wipe = None;
+            return;
+        }
+        let Some(wipe) = &self.mcp.presence.wipe else { return };
+        let t = wipe.started.elapsed().as_secs_f32();
+        if t > 0.95 {
+            self.mcp.presence.wipe = None;
+            return;
+        }
+        let (col, col2) = (wipe.color, wipe.color2);
+        ctx.request_repaint();
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("syaa_ai_takeover_wipe"),
+        ));
+        let origin = self
+            .mcp
+            .presence
+            .island_rect
+            .map(|r| r.center())
+            .unwrap_or(Pos2::new(screen.center().x, screen.min.y + 90.0));
+        // Ease-out expansion to cover the farthest corner.
+        let p = (t / 0.95).clamp(0.0, 1.0);
+        let ease = 1.0 - (1.0 - p).powi(3);
+        let max_r = [
+            screen.min,
+            Pos2::new(screen.max.x, screen.min.y),
+            Pos2::new(screen.min.x, screen.max.y),
+            screen.max,
+        ]
+        .iter()
+        .map(|c| c.distance(origin))
+        .fold(0.0f32, f32::max);
+        let radius = ease * max_r;
+        let fade = (1.0 - p).powf(1.4);
+        let rgba = |c: [u8; 3], a: f32| {
+            Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * a * fade) as u8)
+        };
+        // Mirror wash inside the expanding disc + bright rim bands.
+        painter.circle_filled(origin, radius, rgba(col, 0.10));
+        painter.circle_filled(origin, radius * 0.82, rgba(col2, 0.06));
+        for (f, width, a, c) in [
+            (1.0, 26.0, 0.16, col),
+            (0.97, 10.0, 0.24, col2),
+            (0.93, 4.0, 0.30, col),
+        ] {
+            painter.circle_stroke(origin, radius * f, Stroke::new(width, rgba(c, a)));
+        }
+        // Diagonal sheen sweeping with the rim (the "usap").
+        let sheen_x = screen.min.x + ease * (screen.width() + 240.0) - 120.0;
+        let clip = painter.with_clip_rect(screen);
+        for (dx, width, a) in [(-46.0, 30.0, 0.05), (0.0, 16.0, 0.09), (34.0, 8.0, 0.12)] {
+            clip.line_segment(
+                [
+                    Pos2::new(sheen_x + dx - screen.height() * 0.35, screen.max.y),
+                    Pos2::new(sheen_x + dx + screen.height() * 0.35, screen.min.y),
+                ],
+                Stroke::new(width, rgba(col2, a)),
+            );
+        }
+    }
+
+    /// Screenshot FX (v17): white flash + shutter at capture, the
+    /// thumbnail pops in bottom-right (rounded UICorner ~16, AI
+    /// border), then flies into the island rotating pseudo-3D and
+    /// shrinking, lands with the jelly squash, fades smooth.
+    fn mcp_presence_shot_fx(&mut self, ctx: &egui::Context) {
+        if !self.mcp.settings.screenshot_fx {
+            self.mcp.presence.shot_fx = None;
+            return;
+        }
+        let Some(fx) = &mut self.mcp.presence.shot_fx else { return };
+        let t = fx.started.elapsed().as_secs_f32();
+        if t > 1.30 {
+            self.mcp.presence.shot_fx = None;
+            return;
+        }
+        if !fx.sfx_played {
+            fx.sfx_played = true;
+            if self.mcp.settings.ai_sfx {
+                play_shutter_sfx();
+            }
+        }
+        if fx.tex.is_none() {
+            if let Some(img) = fx.pending.take() {
+                fx.tex = Some(ctx.load_texture(
+                    format!("syaa-ai-shot-{}", fx.seq),
+                    img,
+                    egui::TextureOptions::LINEAR,
+                ));
+            }
+        }
+        let (col, tex) = (fx.color, fx.tex.clone());
+        ctx.request_repaint();
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("syaa_ai_shot_fx"),
+        ));
+        // Flash: thin white blink, gone in 0.18 s.
+        if t < 0.18 {
+            let a = 0.32 * (1.0 - t / 0.18);
+            painter.rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * a) as u8),
+            );
+        }
+        let Some(tex) = tex else { return };
+        // Flight path: bottom-right -> island centre, bezier lift.
+        let start = Pos2::new(screen.max.x - 138.0, screen.max.y - 96.0);
+        let target = self
+            .mcp
+            .presence
+            .island_rect
+            .map(|r| r.center())
+            .unwrap_or(Pos2::new(screen.center().x, screen.min.y + 90.0));
+        let fly = ((t - 0.30) / 0.65).clamp(0.0, 1.0);
+        let fe = fly * fly * (3.0 - 2.0 * fly);
+        let ctrl = Pos2::new(
+            (start.x + target.x) * 0.5 + 60.0,
+            (start.y + target.y) * 0.5 - 90.0,
+        );
+        let pos = Pos2::new(
+            (1.0 - fe) * (1.0 - fe) * start.x + 2.0 * (1.0 - fe) * fe * ctrl.x + fe * fe * target.x,
+            (1.0 - fe) * (1.0 - fe) * start.y + 2.0 * (1.0 - fe) * fe * ctrl.y + fe * fe * target.y,
+        );
+        // Pop-in scale, then shrink into the island; fade at the end.
+        let pop = ((t / 0.22).clamp(0.0, 1.0)).sqrt();
+        let size = Vec2::new(
+            (224.0 + (54.0 - 224.0) * fe) * pop,
+            (140.0 + (34.0 - 140.0) * fe) * pop,
+        );
+        let alpha = if t > 1.02 {
+            (1.0 - (t - 1.02) / 0.26).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        // Pseudo-3D: rotate around Y (foreshorten + perspective) and
+        // a gentle Z tilt, strongest mid-flight.
+        let spin = (fe * std::f32::consts::PI).sin();
+        let rot_y = spin * 0.95;
+        let rot_z = -0.16 * spin + 0.05 * (1.0 - fe);
+        let (sin_z, cos_z) = rot_z.sin_cos();
+        let project = |local: Vec2| -> Pos2 {
+            // local in -0.5..0.5; rounded-corner radius ~16 pt at
+            // full size, scaled with the thumbnail.
+            let x = local.x * size.x;
+            let y = local.y * size.y;
+            let persp = 1.0 / (1.0 + (local.x * rot_y.sin()) * 0.55);
+            let px = x * rot_y.cos() * persp;
+            let py = (y + local.x * size.y * 0.22 * rot_y.sin()) * persp;
+            Pos2::new(
+                pos.x + px * cos_z - py * sin_z,
+                pos.y + px * sin_z + py * cos_z,
+            )
+        };
+        // Rounded-rect boundary (UICorner ~16): fan mesh with UVs
+        // from local position, so the image clips to the corners.
+        let radius = (16.0 * pop * (size.x / 224.0).max(0.24)).min(size.y * 0.5);
+        let (hw, hh) = (size.x * 0.5, size.y * 0.5);
+        let mut boundary: Vec<Vec2> = Vec::new();
+        for (cx, cy, a0) in [
+            (hw - radius, -hh + radius, -90.0f32),
+            (hw - radius, hh - radius, 0.0),
+            (-hw + radius, hh - radius, 90.0),
+            (-hw + radius, -hh + radius, 180.0),
+        ] {
+            for i in 0..=6 {
+                let a = (a0 + i as f32 * 15.0).to_radians();
+                boundary.push(Vec2::new(
+                    (cx + radius * a.cos()) / size.x,
+                    (cy + radius * a.sin()) / size.y,
+                ));
+            }
+        }
+        // Soft shadow under the thumbnail.
+        let shadow: Vec<Pos2> = boundary
+            .iter()
+            .map(|l| project(*l) + Vec2::new(0.0, 7.0 * pop))
+            .collect();
+        painter.add(egui::Shape::convex_polygon(
+            shadow,
+            Color32::from_rgba_unmultiplied(0, 0, 0, (70.0 * alpha) as u8),
+            Stroke::NONE,
+        ));
+        let mut mesh = egui::Mesh::with_texture(tex.id());
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: project(Vec2::ZERO),
+            uv: Pos2::new(0.5, 0.5),
+            color: Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
+        });
+        for l in &boundary {
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: project(*l),
+                uv: Pos2::new(l.x + 0.5, l.y + 0.5),
+                color: Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
+            });
+        }
+        let n = boundary.len() as u32;
+        for i in 0..n {
+            let next = if i + 1 == n { 1 } else { i + 2 };
+            mesh.indices.extend_from_slice(&[0, i + 1, next]);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        // Fine AI-coloured border following the rounded corners.
+        let mut border: Vec<Pos2> = boundary.iter().map(|l| project(*l)).collect();
+        if let Some(first) = border.first().copied() {
+            border.push(first);
+        }
+        painter.add(egui::Shape::line(
+            border,
+            Stroke::new(
+                1.8,
+                Color32::from_rgba_unmultiplied(col[0], col[1], col[2], (230.0 * alpha) as u8),
+            ),
+        ));
     }
 }

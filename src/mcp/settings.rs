@@ -263,6 +263,14 @@ pub struct McpSettings {
     /// Soft "sringgg" shimmer when an AI takes control (v13.2).
     #[serde(default = "default_true")]
     pub ai_sfx: bool,
+    /// Screenshot FX (v17): shutter "cekrek", flash, thumbnail flies
+    /// into the AI popup with a jelly squash.
+    #[serde(default = "default_true")]
+    pub screenshot_fx: bool,
+    /// Takeover wipe (v17): AI-coloured mirror sweep across the
+    /// screen when an AI first takes control.
+    #[serde(default = "default_true")]
+    pub takeover_wipe: bool,
     /// v14: Roblox account this install's stable MCP endpoint belongs to
     /// (0 = not claimed yet). The slug itself lives in `session_id` as
     /// `u_<slug>`; the registry on the relay server is the source of truth,
@@ -299,6 +307,8 @@ impl Default for McpSettings {
             edge_vfx: true,
             typing_fx: true,
             ai_sfx: true,
+            screenshot_fx: true,
+            takeover_wipe: true,
             account_user_id: 0,
             account_slug: String::new(),
             account_code: String::new(),

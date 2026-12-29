@@ -2654,7 +2654,16 @@ impl Editor {
                 *readback = None;
                 #[cfg(target_arch = "wasm32")]
                 let save = None;
-                Some(shot_result(w, h, rgba, save.as_deref(), *settled))
+                let (result, thumb) = shot_result(w, h, rgba, save.as_deref(), *settled);
+                // Screenshot FX (v17): flash + thumbnail flight on
+                // the person's screen. Visual only; result untouched.
+                if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
+                    if let Some((tw, th, trgba)) = thumb {
+                        let client = self.mcp.presence.current_client.clone();
+                        self.mcp.presence.note_screenshot(&client, tw, th, trgba);
+                    }
+                }
+                Some(result)
             }
             Ok(Err(e)) => {
                 *readback = None;
@@ -2675,12 +2684,25 @@ impl Editor {
 /// The view as an MCP image: JPEG (quality 82), scaled to at most 1600 wide
 /// on desktop and 1280 on mobile/web, so it stays small enough to cross the
 /// relay quickly; saved full-size too when a path is asked for.
-fn shot_result(w: u32, h: u32, mut rgba: Vec<u8>, save: Option<&Path>, settled: bool) -> ToolResult {
+fn shot_result(
+    w: u32,
+    h: u32,
+    mut rgba: Vec<u8>,
+    save: Option<&Path>,
+    settled: bool,
+) -> (ToolResult, Option<(u32, u32, Vec<u8>)>) {
     for px in rgba.chunks_exact_mut(4) {
         px[3] = 255;
     }
     let Some(img) = image::RgbaImage::from_raw(w, h, rgba) else {
-        return ToolResult::error("The view's pixels didn't make an image");
+        return (ToolResult::error("The view's pixels didn't make an image"), None);
+    };
+    // Small thumbnail for the on-screen screenshot FX (v17).
+    let thumb = {
+        let tw = w.min(320);
+        let th = ((h as f32 * tw as f32 / w.max(1) as f32) as u32).max(1);
+        let small = image::imageops::resize(&img, tw, th, image::imageops::FilterType::Triangle);
+        Some((tw, th, small.into_raw()))
     };
     #[allow(unused_mut)]
     let mut note = format!("{w}x{h}{}", if settled { "" } else { " (taken before everything had loaded)" });
@@ -2688,7 +2710,7 @@ fn shot_result(w: u32, h: u32, mut rgba: Vec<u8>, save: Option<&Path>, settled: 
     if let Some(p) = save {
         match img.save(p) {
             Ok(()) => note += &format!(", saved to {}", p.display()),
-            Err(e) => return ToolResult::error(format!("{}: {e}", p.display())),
+            Err(e) => return (ToolResult::error(format!("{}: {e}", p.display())), None),
         }
     }
     #[cfg(target_arch = "wasm32")]
@@ -2703,12 +2725,15 @@ fn shot_result(w: u32, h: u32, mut rgba: Vec<u8>, save: Option<&Path>, settled: 
     let mut jpg = std::io::Cursor::new(Vec::new());
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 82);
     if let Err(e) = enc.encode_image(&rgb) {
-        return ToolResult::error(format!("JPEG: {e}"));
+        return (ToolResult::error(format!("JPEG: {e}")), None);
     }
-    ToolResult {
-        content: vec![json!({ "type": "image", "data": base64(jpg.get_ref()), "mimeType": "image/jpeg" }), json!({ "type": "text", "text": note })],
-        is_error: false,
-    }
+    (
+        ToolResult {
+            content: vec![json!({ "type": "image", "data": base64(jpg.get_ref()), "mimeType": "image/jpeg" }), json!({ "type": "text", "text": note })],
+            is_error: false,
+        },
+        thumb,
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]

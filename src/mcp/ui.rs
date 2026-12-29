@@ -1302,6 +1302,25 @@ impl Editor {
             }).size(11.5).color(brand_dim()));
         });
 
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "Efek Screenshot AI" } else { "AI Screenshot FX" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.screenshot_fx, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Bunyi cekrek, kilatan halus, thumbnail screenshot meluncur masuk ke popup AI."
+            } else {
+                "Shutter click, soft flash, screenshot thumbnail flies into the AI popup."
+            }).size(11.5).color(brand_dim()));
+        });
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "Usapan Ambil Alih" } else { "Takeover Wipe" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.takeover_wipe, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Sapuan cermin warna AI membesar di layar saat AI pertama mengambil kontrol."
+            } else {
+                "AI-coloured mirror sweep expanding across the screen when an AI first takes control."
+            }).size(11.5).color(brand_dim()));
+        });
+
         ui.add_space(12.0);
         section_divider(ui);
         ui.add_space(12.0);
