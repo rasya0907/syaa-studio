@@ -684,7 +684,7 @@ impl Editor {
                                     }
                                     if ui
                                         .add(
-                                            egui::Button::new(RichText::new(rustudio_core::i18n::tr("open_roblox")).size(12.5).strong().color(Color32::WHITE))
+                                            egui::Button::new(RichText::new(rustudio_core::i18n::tr("open_roblox")).size(12.5).strong().color(theme::text_on(theme::accent())))
                                                 .fill(theme::accent())
                                                 .corner_radius(CornerRadius::same(8))
                                                 .min_size(Vec2::new(btn_w, 34.0)),
@@ -895,7 +895,7 @@ fn theme_swatch_card(
     if sel_t > 0.05 {
         let chk = Rect::from_center_size(Pos2::new(rect.max.x - 14.0, rect.max.y - 15.0), Vec2::splat(14.0 * sel_t));
         p.circle_filled(chk.center(), 7.0 * sel_t, theme::accent());
-        rustudio_engine::ti::paint(p, chk.shrink(2.0), "check", Color32::WHITE);
+        rustudio_engine::ti::paint(p, chk.shrink(2.0), "check", theme::text_on(theme::accent()));
     }
     // Press feedback + ignore scroll drags (a swipe over the picker must
     // never silently change + persist the theme).
@@ -1037,7 +1037,7 @@ fn layout_card(
         let badge_w = 50.0;
         let badge = Rect::from_min_size(Pos2::new(wf.max.x - badge_w - 5.0, wf.min.y + 5.0), Vec2::new(badge_w, 14.0));
         p.rect_filled(badge, 4.0, theme::accent());
-        p.text(badge.center(), Align2::CENTER_CENTER, "DEFAULT", egui::FontId::proportional(8.5), Color32::WHITE);
+        p.text(badge.center(), Align2::CENTER_CENTER, "DEFAULT", egui::FontId::proportional(8.5), theme::text_on(theme::accent()));
     }
 
     p.text(
@@ -1057,7 +1057,7 @@ fn layout_card(
     if sel_t > 0.05 {
         let chk = Rect::from_center_size(Pos2::new(rect.max.x - 16.0, wf.max.y + 18.0), Vec2::splat(15.0 * sel_t));
         p.circle_filled(chk.center(), 7.5 * sel_t, theme::accent());
-        rustudio_engine::ti::paint(p, chk.shrink(2.0), "check", Color32::WHITE);
+        rustudio_engine::ti::paint(p, chk.shrink(2.0), "check", theme::text_on(theme::accent()));
     }
     resp.clicked()
 }
@@ -1075,14 +1075,14 @@ fn perf_pill(ui: &mut egui::Ui, w: f32, h: f32, title: &str, sub: &str, selected
         Align2::CENTER_CENTER,
         title,
         egui::FontId::proportional(12.5),
-        if selected { Color32::WHITE } else { theme::text() },
+        if selected { theme::text_on(theme::accent()) } else { theme::text() },
     );
     p.text(
         Pos2::new(rect.center().x, rect.center().y + 8.0),
         Align2::CENTER_CENTER,
         sub,
         egui::FontId::proportional(10.0),
-        if selected { Color32::from_rgba_unmultiplied(255, 255, 255, 215) } else { theme::text_dim() },
+        if selected { theme::text_on(theme::accent()).gamma_multiply(0.82) } else { theme::text_dim() },
     );
     resp.clicked()
 }
@@ -1157,7 +1157,7 @@ fn wizard_button(
         } else {
             base
         };
-        (fill, Stroke::NONE, Color32::WHITE)
+        (fill, Stroke::NONE, theme::text_on(fill))
     } else {
         let fill = if enabled && resp.is_pointer_button_down_on() {
             theme::select_bg().gamma_multiply(0.35)

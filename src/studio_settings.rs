@@ -1626,16 +1626,52 @@ impl Dialog {
                 .color(c::text_dim()),
         );
         ui.add_space(16.0);
-        let btn = egui::Button::new(
-            egui::RichText::new(rustudio_core::i18n::tr("mcp_open_panel"))
-                .size(14.0)
-                .strong()
-                .color(egui::Color32::WHITE),
-        )
-        .fill(c::accent())
-        .corner_radius(12.0)
-        .min_size(Vec2::new(w.min(320.0), 48.0));
-        if ui.add(btn).clicked() {
+        // Primary action, painted by hand: egui::Button left-aligns its
+        // label inside a wide min_size and forced WHITE text was unreadable
+        // on pale accents (e.g. Rosé Pine #ebbcba). Centered icon+label,
+        // text_on(accent) contrast, calm hover/pressed tint, no animation.
+        let label = rustudio_core::i18n::tr("mcp_open_panel");
+        let font = FontId::proportional(14.5);
+        let text_w = ui
+            .painter()
+            .layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE)
+            .size()
+            .x;
+        let btn_w = (text_w + 72.0).clamp(220.0, 360.0).min(w);
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(btn_w, 52.0), Sense::click());
+        let accent = c::accent();
+        let fill = if resp.is_pointer_button_down_on() {
+            accent.lerp_to_gamma(Color32::BLACK, 0.14)
+        } else if resp.hovered() {
+            accent.lerp_to_gamma(Color32::WHITE, 0.10)
+        } else {
+            accent
+        };
+        let fg = rustudio_engine::theme::text_on(fill);
+        let p = ui.painter();
+        p.rect_filled(r, 14.0, fill);
+        p.rect_stroke(
+            r,
+            14.0,
+            egui::Stroke::new(1.0, accent.lerp_to_gamma(Color32::BLACK, 0.22)),
+            egui::StrokeKind::Inside,
+        );
+        let group_w = 20.0 + 10.0 + text_w;
+        let gx = r.center().x - group_w / 2.0;
+        rustudio_engine::ti::paint(
+            p,
+            Rect::from_center_size(Pos2::new(gx + 10.0, r.center().y), Vec2::splat(20.0)),
+            "plug-connected",
+            fg,
+        );
+        p.text(
+            Pos2::new(gx + 30.0, r.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            font,
+            fg,
+        );
+        if resp.clicked() {
             self.open_mcp_requested = true;
         }
         ui.add_space(12.0);
