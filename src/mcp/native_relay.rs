@@ -1,7 +1,7 @@
 //! Native Cloud MCP relay transport (`ios` / `android`, and testable on desktop):
 //! outbound TLS WebSocket (`tungstenite`) to the Rustudio MCP relay
-//! (`wss://web.rustudio.org/__mcp_ws`), exposing a public HTTPS endpoint
-//! (`https://web.rustudio.org/__mcp/<session_id>`) with OAuth 2.1 approval so
+//! (`wss://mcp.syaahub.biz.id/__mcp_ws`), exposing a public HTTPS endpoint
+//! (`https://mcp.syaahub.biz.id/__mcp/<session_id>`) with OAuth 2.1 approval so
 //! mobile AI apps and remote MCP clients can connect to native mobile
 //! builds the same way they connect to Rustudio Web.
 
@@ -20,8 +20,8 @@ use tungstenite::{Message, WebSocket};
 
 use super::server::{handle_message, ClientInfo, Job, ReplySink, ToolResult};
 
-pub const DEFAULT_RELAY_WS_URL: &str = "wss://web.rustudio.org/__mcp_ws";
-pub const DEFAULT_PUBLIC_ORIGIN: &str = "https://web.rustudio.org";
+pub const DEFAULT_RELAY_WS_URL: &str = "wss://mcp.syaahub.biz.id/__mcp_ws";
+pub const DEFAULT_PUBLIC_ORIGIN: &str = "https://mcp.syaahub.biz.id";
 const MAX_AUTH_REQUESTS: usize = 32;
 
 /// Connection phase shown in the MCP top-bar button & panel.
@@ -1268,7 +1268,7 @@ mod tests {
     #[test]
     fn parse_ws_host_port_and_order_socket_addrs_prefer_ipv4_interleaved() {
         assert_eq!(
-            parse_ws_host_port("wss://web.rustudio.org/__mcp_ws").unwrap(),
+            parse_ws_host_port("wss://mcp.syaahub.biz.id/__mcp_ws").unwrap(),
             ("web.rustudio.org".into(), 443)
         );
         assert_eq!(

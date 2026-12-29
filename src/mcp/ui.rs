@@ -37,8 +37,8 @@ const BRAND_ROYAL: Color32 = Color32::from_rgb(36, 71, 224);
 const BRAND_ROYAL_LIGHT: Color32 = Color32::from_rgb(96, 140, 255);
 const BRAND_CREAM: Color32 = Color32::from_rgb(244, 234, 216);
 const BRAND_DIM: Color32 = Color32::from_rgb(168, 178, 205);
-const BRAND_BORDER: Color32 = Color32::from_rgba_unmultiplied(110, 150, 255, 72);
-const BRAND_HOVER: Color32 = Color32::from_rgba_unmultiplied(86, 130, 255, 36);
+const BRAND_BORDER: Color32 = Color32::from_rgba_premultiplied(31, 42, 72, 72);
+const BRAND_HOVER: Color32 = Color32::from_rgba_premultiplied(12, 18, 36, 36);
 
 /// Bahasa Indonesia by default; English only when the person picked it.
 fn id_lang() -> bool {
