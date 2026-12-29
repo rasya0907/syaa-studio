@@ -361,7 +361,8 @@ pub struct Mcp {
     pub account_rx: Option<std::sync::mpsc::Receiver<account_registry::AccountResult>>,
     pub account_status: Option<String>,
     pub account_needs_proof: bool,
-    pub account_recovery_once: Option<String>,
+    /// No stable address yet: panel shows the set-Kode-MCP form.
+    pub account_needs_code_set: bool,
     pub account_attempted_for: u64,
     pub tab: ui::Tab,
     pub output: OutputMirror,
@@ -407,7 +408,7 @@ impl Default for Mcp {
             account_rx: None,
             account_status: None,
             account_needs_proof: false,
-            account_recovery_once: None,
+            account_needs_code_set: false,
             account_attempted_for: 0,
             tab: ui::Tab::Connect,
             output: OutputMirror::default(),
@@ -742,10 +743,9 @@ impl Mcp {
     }
 
     /// Retries listening after an error (the panel's button, a port change).
-    /// v14: claim/reclaim the stable per-account endpoint in the background.
-    /// `proof` is the recovery code typed by the person (reinstall flow);
-    /// `None` probes/claims. No Roblox cookie is sent, only the public id.
-    pub fn account_claim(&mut self, user_id: u64, username: String, proof: Option<String>) {
+    /// v14.1: probe whether this account already has a stable MCP address
+    /// (no slug/token leak). Drives which form the panel shows.
+    pub fn account_probe(&mut self, user_id: u64) {
         if user_id == 0 || self.account_rx.is_some() {
             return;
         }
@@ -754,15 +754,54 @@ impl Mcp {
         let (tx, rx) = std::sync::mpsc::channel();
         self.account_rx = Some(rx);
         std::thread::spawn(move || {
-            let result = match &proof {
-                Some(code) => account_registry::reclaim(user_id, &username, code),
-                None => account_registry::claim(user_id, &username),
+            let _ = tx.send(account_registry::probe(user_id));
+        });
+    }
+
+    /// v14.1: first claim with the person's own Kode MCP, or reclaim after
+    /// a reinstall with the same code. `reclaim` picks the proof path.
+    pub fn account_claim(&mut self, user_id: u64, username: String, code: String, reclaim: bool) {
+        if user_id == 0 || self.account_rx.is_some() {
+            return;
+        }
+        self.account_attempted_for = user_id;
+        self.account_status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::spawn(move || {
+            let result = if reclaim {
+                account_registry::reclaim(user_id, &username, &code)
+            } else {
+                account_registry::claim(user_id, &username, &code)
             };
             let _ = tx.send(result);
         });
     }
 
-    /// v14: rotate the account token via the relay (endpoint stays).
+    /// v14.1: change the Kode MCP (custom or generated in the panel). Proof
+    /// is the old code, or the current token when forgotten. Old code dies
+    /// immediately and the token rotates.
+    pub fn account_change_code(&mut self, old_code: Option<String>, new_code: String) {
+        if self.settings.account_user_id == 0 || self.account_rx.is_some() {
+            return;
+        }
+        let user_id = self.settings.account_user_id;
+        let token = self.settings.token.clone();
+        self.account_status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::spawn(move || {
+            let proof = match &old_code {
+                Some(old) if !old.is_empty() => {
+                    serde_json::json!({ "type": "code", "code": old })
+                }
+                _ => serde_json::json!({ "type": "token", "token": token }),
+            };
+            let _ = tx.send(account_registry::change_code(user_id, &proof, &new_code));
+        });
+    }
+
+    /// v14: rotate the account token via the relay (endpoint + code stay).
     pub fn account_regenerate(&mut self) {
         if self.settings.account_user_id == 0 || self.account_rx.is_some() {
             return;
@@ -784,15 +823,16 @@ impl Mcp {
         let Ok(result) = rx.try_recv() else { return false };
         self.account_rx = None;
         match result {
-            account_registry::AccountResult::Adopted { user_id, slug, token, recovery_code, created, .. } => {
+            account_registry::AccountResult::Adopted { user_id, slug, token, code, created, .. } => {
                 self.settings.account_user_id = user_id;
                 self.settings.account_slug = slug.clone();
                 self.settings.session_id = format!("u_{slug}");
                 self.settings.token = token;
                 self.settings.require_token = true;
                 self.account_needs_proof = false;
-                if recovery_code.is_some() {
-                    self.account_recovery_once = recovery_code;
+                self.account_needs_code_set = false;
+                if let Some(code) = code {
+                    self.settings.account_code = code;
                 }
                 self.account_status = Some(if created { "claimed".into() } else { "adopted".into() });
                 self.save_settings();
@@ -801,7 +841,14 @@ impl Mcp {
             }
             account_registry::AccountResult::ProofRequired { .. } => {
                 self.account_needs_proof = true;
+                self.account_needs_code_set = false;
                 self.account_status = Some("proof_required".into());
+                true
+            }
+            account_registry::AccountResult::NeedsCodeSet { .. } => {
+                self.account_needs_code_set = true;
+                self.account_needs_proof = false;
+                self.account_status = Some("needs_code_set".into());
                 true
             }
             account_registry::AccountResult::Error(e) => {

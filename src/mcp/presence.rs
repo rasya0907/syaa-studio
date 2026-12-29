@@ -955,7 +955,7 @@ impl crate::app::Editor {
             .order(egui::Order::Foreground)
             .fixed_pos(hit.min)
             .show(ctx, |ui| {
-                ui.allocate_exact_size(hit.size(), egui::Sense::click()).clicked()
+                ui.allocate_exact_size(hit.size(), egui::Sense::click()).1.clicked()
             })
             .inner;
         if tap {

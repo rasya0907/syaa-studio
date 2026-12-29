@@ -139,6 +139,18 @@ fn exe() -> String {
     }
 }
 
+/// Strong generated Kode MCP for the panel's Acak/Random button:
+/// XXXX-XXXX-XXXX-XXXX hex groups (64 bits), easy to copy, hard to guess.
+fn random_mcp_code() -> String {
+    let raw = super::settings::new_token();
+    let raw = raw[..16].to_uppercase();
+    raw.as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn shell_quote(s: &str) -> String {
     if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c)) {
         s.to_string()
@@ -156,11 +168,21 @@ pub struct Snippets {
     pub gemini_json: String,
 }
 
-/// The connect commands / configs for a URL and token.
-pub fn snippets(url: &str, token: Option<&str>) -> Snippets {
+/// The connect commands / configs for a URL + token (+ Kode MCP for the
+/// stable per-account endpoint, v14.1: AI connects with all three).
+pub fn snippets(url: &str, token: Option<&str>, code: Option<&str>) -> Snippets {
     let exe = exe();
-    let header = token.map(|t| format!(" --header \"Authorization: Bearer {t}\"")).unwrap_or_default();
-    let headers = token.map(|t| serde_json::json!({ "Authorization": format!("Bearer {t}") }));
+    let mut header = token.map(|t| format!(" --header \"Authorization: Bearer {t}\"")).unwrap_or_default();
+    if let Some(c) = code {
+        header.push_str(&format!(" --header \"X-MCP-Code: {c}\""));
+    }
+    let headers = token.map(|t| {
+        let mut h = serde_json::json!({ "Authorization": format!("Bearer {t}") });
+        if let Some(c) = code {
+            h["X-MCP-Code"] = serde_json::json!(c);
+        }
+        h
+    });
     let mut http = serde_json::json!({ "type": "http", "url": url });
     if let Some(h) = headers {
         http["headers"] = h;
@@ -175,7 +197,11 @@ pub fn snippets(url: &str, token: Option<&str>) -> Snippets {
         // Gemini CLI uses httpUrl instead of url.
         gemini_json: {
             let mut g = serde_json::json!({ "httpUrl": url });
-            if let Some(h) = token.map(|t| serde_json::json!({ "Authorization": format!("Bearer {t}") })) {
+            if let Some(t) = token {
+                let mut h = serde_json::json!({ "Authorization": format!("Bearer {t}") });
+                if let Some(c) = code {
+                    h["X-MCP-Code"] = serde_json::json!(c);
+                }
                 g["headers"] = h;
             }
             serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": g } })).unwrap_or_default()
@@ -756,7 +782,9 @@ impl Editor {
                 let url = self.mcp_current_url();
                 if self.mcp.tab == Tab::Connect {
                     let token = self.mcp.settings.require_token.then_some(self.mcp.settings.token.as_str());
-                    copy_text(ui.ctx(), snippets(&url, token).json_http);
+                    let code = (!self.mcp.settings.account_code.is_empty())
+                        .then_some(self.mcp.settings.account_code.as_str());
+                    copy_text(ui.ctx(), snippets(&url, token, code).json_http);
                 } else {
                     copy_text(ui.ctx(), url);
                 }
@@ -903,7 +931,9 @@ impl Editor {
 
         self.mcp_status_card(ui);
 
-        // v14: stable per-account MCP address stored on the relay server.
+        // v14.1: stable per-account MCP URL + user-chosen Kode MCP + token.
+        // The code is the bridge: AI connects with URL + X-MCP-Code + bearer
+        // token; reinstall + same account + same code reclaims the address.
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             self.mcp.account_poll();
@@ -912,37 +942,92 @@ impl Editor {
             let claimed_here = signed_id != 0
                 && self.mcp.settings.account_user_id == signed_id
                 && !self.mcp.settings.account_slug.is_empty();
-            // Auto-claim once per signed-in account per run (first claim is
-            // free; an existing account answers proof-required, nothing leaks).
+            // Probe once per signed-in account per run (existence only).
             if signed_id != 0 && !claimed_here && self.mcp.account_attempted_for != signed_id
                 && self.mcp.account_rx.is_none() && !self.mcp.account_needs_proof
+                && !self.mcp.account_needs_code_set
             {
-                self.mcp.account_claim(signed_id, username.clone(), None);
+                self.mcp.account_probe(signed_id);
             }
             section_heading(ui, if id_lang() { "Alamat MCP Tetap per Akun" } else { "Stable MCP Address per Account" });
             ui.add_space(8.0);
             if signed_id == 0 {
                 info_banner(ui, if id_lang() {
-                    "Login akun Roblox dulu. Alamat MCP tetapmu tersimpan di server Syaa Hub per akun, jadi hapus + instal ulang aplikasi tidak mengubah alamatnya."
+                    "Login akun Roblox dulu. Tiap akun punya alamat MCP tetap + Kode MCP (password buatanmu sendiri) yang tersimpan di server Syaa Hub, jadi hapus + instal ulang aplikasi tidak mengubah alamatnya."
                 } else {
-                    "Sign in to your Roblox account first. Your stable MCP address is stored on the Syaa Hub server per account, so deleting and reinstalling the app keeps the same address."
+                    "Sign in to your Roblox account first. Every account gets a stable MCP address + a Kode MCP (your own password) stored on the Syaa Hub server, so deleting and reinstalling the app keeps the same address."
                 });
             } else if claimed_here {
                 let url = self.mcp_current_url();
-                setting_row(ui, narrow, if id_lang() { "Alamat tetap" } else { "Stable address" }, |ui| {
+                let code = self.mcp.settings.account_code.clone();
+                let token = self.mcp.settings.token.clone();
+                setting_row(ui, narrow, if id_lang() { "URL MCP" } else { "MCP URL" }, |ui| {
                     mono_pill_box(ui, &url);
                     ui.add_space(6.0);
+                    let lbl = if is_recently_copied(ui.ctx(), "account_url") { "Copied!" } else if id_lang() { "Salin URL" } else { "Copy URL" };
+                    if secondary_small_btn(ui, lbl, touch_sized).clicked() {
+                        copy_text(ui.ctx(), url.clone());
+                        mark_copied(ui.ctx(), "account_url");
+                    }
+                });
+                ui.add_space(8.0);
+                setting_row(ui, narrow, "Kode MCP", |ui| {
+                    let show_key = egui::Id::new("mcp_show_code");
+                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
+                    let display = if code.is_empty() {
+                        if id_lang() { "(belum tersimpan di instal ini)".to_string() } else { "(not stored on this install)".to_string() }
+                    } else if shown {
+                        code.clone()
+                    } else {
+                        "••••••••".to_string()
+                    };
+                    mono_pill_box(ui, &display);
+                    ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        let lbl = if is_recently_copied(ui.ctx(), "account_url") { "Copied!" } else if id_lang() { "Salin Alamat" } else { "Copy Address" };
+                        if secondary_small_btn(ui, if shown { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                            ui.ctx().data_mut(|d| d.insert_temp(show_key, !shown));
+                        }
+                        if !code.is_empty() {
+                            let lbl = if is_recently_copied(ui.ctx(), "account_code") { "Copied!" } else if id_lang() { "Salin Kode" } else { "Copy Code" };
+                            if secondary_small_btn(ui, lbl, touch_sized).clicked() {
+                                copy_text(ui.ctx(), code.clone());
+                                mark_copied(ui.ctx(), "account_code");
+                            }
+                        }
+                    });
+                    ui.label(RichText::new(if id_lang() {
+                        "AI menyambung pakai URL + Kode MCP ini (header X-MCP-Code) + Token. Kode bisa kamu custom sendiri; kalau bocor tinggal ganti di bawah, kode lama langsung mati."
+                    } else {
+                        "AI connects with this URL + Kode MCP (X-MCP-Code header) + Token. The code is yours to customize; if it leaks, change it below and the old code dies immediately."
+                    }).size(11.5).color(brand_dim()));
+                });
+                ui.add_space(8.0);
+                setting_row(ui, narrow, "Token", |ui| {
+                    let show_key = egui::Id::new("mcp_show_account_token");
+                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
+                    let display = if shown {
+                        token.clone()
+                    } else {
+                        format!("{}••••••••••••", &token[..token.len().min(6)])
+                    };
+                    mono_pill_box(ui, &display);
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if secondary_small_btn(ui, if shown { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                            ui.ctx().data_mut(|d| d.insert_temp(show_key, !shown));
+                        }
+                        let lbl = if is_recently_copied(ui.ctx(), "account_token") { "Copied!" } else if id_lang() { "Salin Token" } else { "Copy Token" };
                         if secondary_small_btn(ui, lbl, touch_sized).clicked() {
-                            copy_text(ui.ctx(), url.clone());
-                            mark_copied(ui.ctx(), "account_url");
+                            copy_text(ui.ctx(), token.clone());
+                            mark_copied(ui.ctx(), "account_token");
                         }
                         let confirm_key = egui::Id::new("mcp_account_regen_confirm");
                         let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_key)).unwrap_or(false);
                         let regen_lbl = if confirming {
                             if id_lang() { "Yakin? Token lama + AI terpasang putus" } else { "Sure? Old token + paired AIs disconnect" }
-                        } else if id_lang() { "Regenerate Token" } else { "Regenerate Token" };
+                        } else {
+                            "Regenerate Token"
+                        };
                         if secondary_small_btn(ui, regen_lbl, touch_sized).clicked() {
                             if confirming {
                                 ui.ctx().data_mut(|d| d.insert_temp(confirm_key, false));
@@ -952,60 +1037,135 @@ impl Editor {
                             }
                         }
                     });
+                });
+                ui.add_space(8.0);
+                setting_row(ui, narrow, if id_lang() { "Ganti Kode MCP" } else { "Change Kode MCP" }, |ui| {
                     ui.label(RichText::new(if id_lang() {
-                        "Tersimpan di server per akun Roblox kamu. Instal ulang + login akun yang sama = alamat ini lagi (token diperbarui, salin ulang ke AI kamu)."
+                        "Ketik bebas sendiri atau tekan Acak. Simpan = kode lama langsung tidak bisa dipakai AI, token ikut berganti, update AI kamu dengan kode + token baru."
                     } else {
-                        "Stored on the server for your Roblox account. Reinstall + sign in with the same account = this address again (the token rotates; copy it into your AI again)."
+                        "Type your own or tap Random. Saving kills the old code immediately and rotates the token; update your AI with the new code + token."
                     }).size(11.5).color(brand_dim()));
+                    ui.add_space(6.0);
+                    let old_id = egui::Id::new("mcp_old_code_input");
+                    let new_id = egui::Id::new("mcp_new_code_input");
+                    let show_id = egui::Id::new("mcp_change_code_show");
+                    let show = ui.ctx().data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
+                    let mut old_code = ui.ctx().data(|d| d.get_temp::<String>(old_id)).unwrap_or_default();
+                    let mut new_code = ui.ctx().data(|d| d.get_temp::<String>(new_id)).unwrap_or_default();
+                    ui.add(egui::TextEdit::singleline(&mut old_code)
+                        .password(!show)
+                        .hint_text(if id_lang() { "Kode MCP lama (kosongkan kalau lupa, pakai token)" } else { "Old Kode MCP (leave empty if forgotten, uses token)" })
+                        .desired_width(280.0));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut new_code)
+                            .password(!show)
+                            .hint_text(if id_lang() { "Kode MCP baru (min 8 karakter)" } else { "New Kode MCP (min 8 characters)" })
+                            .desired_width(240.0));
+                        if secondary_small_btn(ui, if id_lang() { "Acak" } else { "Random" }, touch_sized).clicked() {
+                            new_code = random_mcp_code();
+                        }
+                        if secondary_small_btn(ui, if show { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                            ui.ctx().data_mut(|d| d.insert_temp(show_id, !show));
+                        }
+                    });
+                    ui.add_space(6.0);
+                    let valid = new_code.chars().count() >= 8;
+                    if secondary_small_btn(ui, if id_lang() { "Simpan Kode Baru" } else { "Save New Code" }, touch_sized).clicked() && valid {
+                        let old = if old_code.trim().is_empty() { None } else { Some(old_code.clone()) };
+                        self.mcp.account_change_code(old, new_code.clone());
+                        old_code.clear();
+                        new_code.clear();
+                    }
+                    if !new_code.is_empty() && !valid {
+                        ui.label(RichText::new(if id_lang() { "Kode MCP minimal 8 karakter." } else { "Kode MCP needs at least 8 characters." }).size(11.5).color(brand_dim()));
+                    }
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(old_id, old_code);
+                        d.insert_temp(new_id, new_code);
+                    });
+                });
+            } else if self.mcp.account_needs_code_set {
+                info_banner(ui, if id_lang() {
+                    "Buat Kode MCP kamu sendiri (seperti password, min 8 karakter) atau tekan Acak. Kode ini jembatannya: AI menyambung pakai URL + Kode MCP + Token, dan setelah instal ulang kamu masukkan kode yang sama untuk mengambil alamat ini lagi. Lupa kode = tidak bisa ambil kembali, jadi simpan baik-baik."
+                } else {
+                    "Set your own Kode MCP (like a password, min 8 characters) or tap Random. This code is the bridge: AI connects with URL + Kode MCP + Token, and after a reinstall you enter the same code to reclaim this address. Forget it and it cannot be reclaimed, so keep it safe."
+                });
+                ui.add_space(8.0);
+                let code_id = egui::Id::new("mcp_set_code_input");
+                let confirm_id = egui::Id::new("mcp_set_code_confirm");
+                let show_id = egui::Id::new("mcp_set_code_show");
+                let show = ui.ctx().data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
+                let mut code = ui.ctx().data(|d| d.get_temp::<String>(code_id)).unwrap_or_default();
+                let mut confirm = ui.ctx().data(|d| d.get_temp::<String>(confirm_id)).unwrap_or_default();
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut code)
+                        .password(!show)
+                        .hint_text(if id_lang() { "Kode MCP (min 8 karakter)" } else { "Kode MCP (min 8 characters)" })
+                        .desired_width(240.0));
+                    if secondary_small_btn(ui, if id_lang() { "Acak" } else { "Random" }, touch_sized).clicked() {
+                        code = random_mcp_code();
+                        confirm = code.clone();
+                    }
+                    if secondary_small_btn(ui, if show { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(show_id, !show));
+                    }
+                });
+                ui.add_space(6.0);
+                ui.add(egui::TextEdit::singleline(&mut confirm)
+                    .password(!show)
+                    .hint_text(if id_lang() { "Ulangi Kode MCP" } else { "Repeat Kode MCP" })
+                    .desired_width(240.0));
+                ui.add_space(6.0);
+                let valid = code.chars().count() >= 8 && code == confirm;
+                if secondary_small_btn(ui, if id_lang() { "Simpan & Buat Alamat" } else { "Save & Create Address" }, touch_sized).clicked() && valid {
+                    self.mcp.account_claim(signed_id, username.clone(), code.clone(), false);
+                    code.clear();
+                    confirm.clear();
+                }
+                if !code.is_empty() && !valid {
+                    ui.label(RichText::new(if code.chars().count() < 8 {
+                        if id_lang() { "Kode MCP minimal 8 karakter." } else { "Kode MCP needs at least 8 characters." }
+                    } else if id_lang() { "Ulangi kode yang sama persis." } else { "Repeat the exact same code." }).size(11.5).color(brand_dim()));
+                }
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(code_id, code);
+                    d.insert_temp(confirm_id, confirm);
                 });
             } else if self.mcp.account_needs_proof {
                 warning_banner(ui, if id_lang() {
-                    "Akun ini sudah punya alamat MCP tetap di server. Masukkan kode pemulihan yang kamu simpan saat pertama kali dibuat untuk mengambilnya kembali. Tanpa kode itu alamat tidak bisa diambil orang lain, termasuk yang tahu username kamu."
+                    "Akun ini sudah punya alamat MCP tetap di server. Masukkan Kode MCP yang kamu buat untuk mengambilnya kembali. Tanpa kode itu alamat tidak bisa diambil orang lain, termasuk yang tahu username kamu."
                 } else {
-                    "This account already has a stable MCP address on the server. Enter the recovery code you saved when it was first created to reclaim it. Without that code nobody can take it, even knowing your username."
+                    "This account already has a stable MCP address on the server. Enter the Kode MCP you set to reclaim it. Without that code nobody can take it, even knowing your username."
                 });
                 ui.add_space(8.0);
-                let code_id = egui::Id::new("mcp_recovery_input");
+                let code_id = egui::Id::new("mcp_reclaim_code_input");
+                let show_id = egui::Id::new("mcp_reclaim_code_show");
+                let show = ui.ctx().data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
                 let mut code = ui.ctx().data(|d| d.get_temp::<String>(code_id)).unwrap_or_default();
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut code)
-                        .hint_text("XXXX-XXXX-XXXX-XXXX-XXXX")
+                        .password(!show)
+                        .hint_text("Kode MCP")
                         .desired_width(240.0));
+                    if secondary_small_btn(ui, if show { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(show_id, !show));
+                    }
                     if secondary_small_btn(ui, if id_lang() { "Ambil Kembali" } else { "Reclaim" }, touch_sized).clicked()
-                        && !code.trim().is_empty()
+                        && !code.is_empty()
                     {
-                        self.mcp.account_claim(signed_id, username.clone(), Some(code.trim().to_string()));
+                        self.mcp.account_claim(signed_id, username.clone(), code.clone(), true);
+                        code.clear();
                     }
                 });
                 ui.ctx().data_mut(|d| d.insert_temp(code_id, code));
             } else if self.mcp.account_rx.is_some() {
-                info_banner(ui, if id_lang() { "Menyimpan alamat MCP tetap ke server…" } else { "Saving your stable MCP address to the server…" });
+                info_banner(ui, if id_lang() { "Menghubungi server alamat MCP tetap…" } else { "Contacting the stable MCP address server…" });
             } else {
-                if secondary_small_btn(ui, if id_lang() { "Buat Alamat Tetap" } else { "Create Stable Address" }, touch_sized).clicked() {
+                if secondary_small_btn(ui, if id_lang() { "Cek Alamat Tetap" } else { "Check Stable Address" }, touch_sized).clicked() {
                     self.mcp.account_attempted_for = 0;
-                    self.mcp.account_claim(signed_id, username.clone(), None);
+                    self.mcp.account_probe(signed_id);
                 }
-            }
-            if let Some(code) = self.mcp.account_recovery_once.clone() {
-                ui.add_space(8.0);
-                warning_banner(ui, if id_lang() {
-                    "SIMPAN kode pemulihan ini sekarang. Hanya ditampilkan sekali dan tidak disimpan aplikasi. Kode ini yang mengambil kembali alamat MCP kamu setelah instal ulang."
-                } else {
-                    "SAVE this recovery code now. It is shown only once and is not stored by the app. It is what reclaims your MCP address after a reinstall."
-                });
-                ui.add_space(6.0);
-                mono_pill_box(ui, &code);
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    let lbl = if is_recently_copied(ui.ctx(), "recovery_code") { "Copied!" } else if id_lang() { "Salin Kode" } else { "Copy Code" };
-                    if secondary_small_btn(ui, lbl, touch_sized).clicked() {
-                        copy_text(ui.ctx(), code.clone());
-                        mark_copied(ui.ctx(), "recovery_code");
-                    }
-                    if secondary_small_btn(ui, if id_lang() { "Sudah Kusimpan" } else { "I Saved It" }, touch_sized).clicked() {
-                        self.mcp.account_recovery_once = None;
-                    }
-                });
             }
             if let Some(status) = self.mcp.account_status.clone() {
                 if let Some(err) = status.strip_prefix("error:") {
@@ -1440,7 +1600,9 @@ impl Editor {
         ui.add_space(12.0);
         let url = self.mcp_current_url();
         let token = self.mcp.settings.require_token.then_some(self.mcp.settings.token.as_str());
-        let sn = snippets(&url, token);
+        let code = (!self.mcp.settings.account_code.is_empty())
+            .then_some(self.mcp.settings.account_code.as_str());
+        let sn = snippets(&url, token, code);
 
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
@@ -1455,7 +1617,7 @@ impl Editor {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         {
             let local_url = self.mcp.local_url();
-            let local_sn = snippets(&local_url, token);
+            let local_sn = snippets(&local_url, token, None);
             snippet_card(ui, "Local Streamable HTTP Endpoint (Termux / On-Device / adb forward)", &local_url, 1, touch_sized);
             ui.add_space(10.0);
             snippet_card(ui, "Local Streamable HTTP JSON", &local_sn.json_http, 7, touch_sized);
@@ -1515,7 +1677,7 @@ impl Editor {
         snippet_card(
             ui,
             "Muse (muse.ai)",
-            "Tambah custom connector / MCP server remote di muse.ai, tempel URL endpoint di kartu paling atas, lalu approve OAuth yang muncul di panel ini. Tidak perlu API key untuk MCP.",
+            "Tambah custom connector / MCP server remote di muse.ai, tempel URL endpoint di kartu paling atas, lalu di halaman authorize relay masukkan Token + Kode MCP dari panel ini (atau approve OAuth yang muncul di panel). Tidak perlu API key untuk MCP.",
             3,
             touch_sized,
         );
@@ -1535,14 +1697,14 @@ impl Editor {
              - Muse (muse.ai): tambah custom connector / MCP server remote, tempel URL endpoint, approve OAuth di panel ini.\n\
              - ChatGPT: Settings > Connectors (Developer Mode) > Add custom connector, tempel URL endpoint.\n\
              - Claude / Muse: Copy JSON di atas, atau CLI \"claude mcp add --transport http\" (desktop).\n\
-             - Qwen (Qwen Code / Qwen-Agent): tambah server di konfigurasi MCP (mcpServers) dengan URL endpoint + header Authorization kalau token aktif.\n\
+             - Qwen (Qwen Code / Qwen-Agent): tambah server di konfigurasi MCP (mcpServers) dengan URL endpoint + header Authorization + X-MCP-Code (Kode MCP) kalau alamat tetap per akun aktif.\n\
              - Gemini (Gemini CLI): tambah mcpServers di settings.json dengan httpUrl = URL endpoint.\n\
              - DeepSeek: aplikasi chat DeepSeek belum punya klien MCP bawaan; pakai klien pihak ketiga yang support MCP (mis. Cline/Cherry Studio) dengan model DeepSeek, lalu tempel JSON generik.\n\
              - Cursor: Settings > MCP > Add server, tempel JSON mcpServers di atas.\n\
              - VS Code: simpan JSON \"servers\" di atas sebagai .vscode/mcp.json, lalu Start server.\n\
              - Windsurf: tambah serverUrl = URL endpoint di mcp_config.json.\n\
-             - Klien MCP generik lain: JSON mcpServers standar, atau URL + header Authorization.\n\
-             Jaga token tetap rahasia: jangan tempel token ke chat publik, dan regenerate kalau pernah terekspos.",
+             - Klien MCP generik lain: JSON mcpServers standar, atau URL + header Authorization + X-MCP-Code.\n\
+             Alamat tetap per akun butuh tiga hal: URL + Kode MCP (password buatanmu, bisa diganti/acak di panel) + Token. Jaga Kode MCP + token tetap rahasia; kalau bocor, ganti Kode MCP di panel (kode lama langsung mati, token ikut berganti) lalu update AI kamu.",
             14,
             touch_sized,
         );
@@ -2023,12 +2185,14 @@ fn secondary_small_btn(ui: &mut egui::Ui, label: &str, touch_sized: bool) -> egu
 mod tests {
     #[test]
     fn snippets_carry_the_url_and_token() {
-        let s = super::snippets("http://127.0.0.1:44755/mcp", Some("abc"));
+        let s = super::snippets("http://127.0.0.1:44755/mcp", Some("abc"), Some("kode-saya"));
         assert!(s.claude_http.contains("--transport http syaa-studio http://127.0.0.1:44755/mcp --header \"Authorization: Bearer abc\""), "{}", s.claude_http);
         assert!(s.claude_stdio.ends_with(" mcp") && s.claude_stdio.contains("-- "));
         let j: serde_json::Value = serde_json::from_str(&s.json_http).unwrap();
         assert_eq!(j["mcpServers"]["syaa-studio"]["headers"]["Authorization"], "Bearer abc");
-        let n = super::snippets("http://x/mcp", None);
+        assert_eq!(j["mcpServers"]["syaa-studio"]["headers"]["X-MCP-Code"], "kode-saya");
+        assert!(s.claude_http.contains("--header \"X-MCP-Code: kode-saya\""), "{}", s.claude_http);
+        let n = super::snippets("http://x/mcp", None, None);
         assert!(!n.claude_http.contains("--header"));
         assert_eq!(super::shell_quote("/a b/c"), "'/a b/c'");
     }

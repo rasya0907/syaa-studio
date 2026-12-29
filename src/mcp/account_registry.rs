@@ -1,26 +1,31 @@
-//! v14: stable per-Roblox-account MCP endpoint, stored on Syaa Hub's relay
-//! server (`mcp.syahub.biz.id`), so deleting/reinstalling the app and signing
-//! in with the same Roblox account keeps the same MCP address.
+//! v14.1: stable per-Roblox-account MCP endpoint + user-chosen Kode MCP,
+//! stored on Syaa Hub's relay server (`mcp.syahub.biz.id`).
 //!
-//! Anti-hijack: the Roblox user id is public, so it alone never reclaims an
-//! account. First claim returns a one-time recovery code (shown once, never
-//! stored by the app); reclaim after a reinstall requires that code (or the
-//! current token). No Roblox cookie/session ever leaves the app for this.
+//! Design (syaa): every account has a stable MCP URL, a Kode MCP the person
+//! sets themselves (custom or generated, like a password), and a token.
+//! The code is the bridge: AI clients connect with URL + `X-MCP-Code` +
+//! bearer token, and reclaiming after a reinstall needs the same account
+//! login + the same code. Changing the code kills the old code immediately
+//! and rotates the token. The server stores only a scrypt hash of the code.
+//! No Roblox cookie/session ever leaves the app for this.
 
 use serde_json::{json, Value as J};
 
 #[derive(Clone, Debug)]
 pub enum AccountResult {
-    /// First claim (created) or reclaim/regenerate: adopt slug + token.
+    /// Claim/reclaim/regenerate/change-code: adopt slug + token (+ code the
+    /// person just typed, so the panel can show/copy it masked).
     Adopted {
         user_id: u64,
         slug: String,
         endpoint: String,
         token: String,
-        recovery_code: Option<String>,
+        code: Option<String>,
         created: bool,
     },
-    /// Account already claimed; the person must enter the recovery code.
+    /// No account yet: the person must set their Kode MCP first.
+    NeedsCodeSet { user_id: u64 },
+    /// Account already claimed; the person must enter their Kode MCP.
     ProofRequired { user_id: u64 },
     Error(String),
 }
@@ -63,7 +68,7 @@ fn post(_path: &str, _body: &J) -> Result<(u16, J), String> {
     Err("account registry is native-only for now".to_string())
 }
 
-fn adopt(user_id: u64, v: &J) -> AccountResult {
+fn adopt(user_id: u64, v: &J, code: Option<String>) -> AccountResult {
     let slug = v["slug"].as_str().unwrap_or_default().to_string();
     let token = v["token"].as_str().unwrap_or_default().to_string();
     if slug.len() != 20 || token.len() < 16 {
@@ -77,50 +82,65 @@ fn adopt(user_id: u64, v: &J) -> AccountResult {
             .unwrap_or_else(|| format!("{}/__mcp/u/{slug}", origin())),
         slug,
         token,
-        recovery_code: v["recovery_code"].as_str().map(str::to_string),
+        code,
         created: v["created"].as_bool().unwrap_or(false),
     }
 }
 
-/// Claim (first time) or probe: without proof an existing account answers
-/// `ProofRequired` and leaks neither slug nor token.
-pub fn claim(user_id: u64, username: &str) -> AccountResult {
-    match post(
-        "/__mcp_account/claim",
-        &json!({ "user_id": user_id.to_string(), "username": username }),
-    ) {
-        Ok((200, v)) => adopt(user_id, &v),
-        Ok((403, _)) => AccountResult::ProofRequired { user_id },
-        Ok((status, v)) => AccountResult::Error(format!(
-            "relay HTTP {status}: {}",
-            v["error"].as_str().unwrap_or("unknown")
-        )),
+fn err(status: u16, v: &J) -> AccountResult {
+    AccountResult::Error(format!(
+        "relay HTTP {status}: {}",
+        v["error"].as_str().unwrap_or("unknown")
+    ))
+}
+
+/// Probe only: does this account already have a stable MCP address?
+/// Leaks neither slug nor token.
+pub fn probe(user_id: u64) -> AccountResult {
+    match post("/__mcp_account/status", &json!({ "user_id": user_id.to_string() })) {
+        Ok((200, v)) if v["status"].as_str() == Some("exists") => {
+            AccountResult::ProofRequired { user_id }
+        }
+        Ok((200, _)) => AccountResult::NeedsCodeSet { user_id },
+        Ok((status, v)) => err(status, &v),
         Err(e) => AccountResult::Error(e),
     }
 }
 
-/// Reclaim after reinstall with the recovery code the person saved.
-pub fn reclaim(user_id: u64, username: &str, recovery_code: &str) -> AccountResult {
+/// First claim: the person sets their own Kode MCP (min 8 chars, custom or
+/// generated in the panel). Server stores only its scrypt hash.
+pub fn claim(user_id: u64, username: &str, code: &str) -> AccountResult {
+    match post(
+        "/__mcp_account/claim",
+        &json!({ "user_id": user_id.to_string(), "username": username, "code": code }),
+    ) {
+        Ok((200, v)) => adopt(user_id, &v, Some(code.to_string())),
+        Ok((403, _)) => AccountResult::ProofRequired { user_id },
+        Ok((status, v)) => err(status, &v),
+        Err(e) => AccountResult::Error(e),
+    }
+}
+
+/// Reclaim after reinstall: same account login + the Kode MCP. The address
+/// stays, the token rotates.
+pub fn reclaim(user_id: u64, username: &str, code: &str) -> AccountResult {
     match post(
         "/__mcp_account/claim",
         &json!({
             "user_id": user_id.to_string(),
             "username": username,
-            "proof": { "type": "recovery", "code": recovery_code },
+            "proof": { "type": "code", "code": code },
         }),
     ) {
-        Ok((200, v)) => adopt(user_id, &v),
-        Ok((403, _)) => AccountResult::Error("recovery code rejected".to_string()),
-        Ok((status, v)) => AccountResult::Error(format!(
-            "relay HTTP {status}: {}",
-            v["error"].as_str().unwrap_or("unknown")
-        )),
+        Ok((200, v)) => adopt(user_id, &v, Some(code.to_string())),
+        Ok((403, _)) => AccountResult::Error("Kode MCP rejected".to_string()),
+        Ok((status, v)) => err(status, &v),
         Err(e) => AccountResult::Error(e),
     }
 }
 
-/// Rotate the token (endpoint stays). Proof is the current token; the relay
-/// also revokes paired OAuth clients for this account endpoint.
+/// Rotate the token only (endpoint + code stay). Proof is the current
+/// token; the relay also revokes paired OAuth clients for this endpoint.
 pub fn regenerate(user_id: u64, current_token: &str) -> AccountResult {
     match post(
         "/__mcp_account/regenerate",
@@ -129,12 +149,29 @@ pub fn regenerate(user_id: u64, current_token: &str) -> AccountResult {
             "proof": { "type": "token", "token": current_token },
         }),
     ) {
-        Ok((200, v)) => adopt(user_id, &v),
+        Ok((200, v)) => adopt(user_id, &v, None),
         Ok((403, _)) => AccountResult::Error("current token rejected by relay".to_string()),
-        Ok((status, v)) => AccountResult::Error(format!(
-            "relay HTTP {status}: {}",
-            v["error"].as_str().unwrap_or("unknown")
-        )),
+        Ok((status, v)) => err(status, &v),
+        Err(e) => AccountResult::Error(e),
+    }
+}
+
+/// Change the Kode MCP (custom typed or generated). Proof is the old code,
+/// or the current token when the code is forgotten but this install still
+/// holds the token. Old code dies immediately; token rotates too, so AIs
+/// must be updated with the new code + token.
+pub fn change_code(user_id: u64, proof: &J, new_code: &str) -> AccountResult {
+    match post(
+        "/__mcp_account/change_code",
+        &json!({
+            "user_id": user_id.to_string(),
+            "proof": proof,
+            "new_code": new_code,
+        }),
+    ) {
+        Ok((200, v)) => adopt(user_id, &v, Some(new_code.to_string())),
+        Ok((403, _)) => AccountResult::Error("old Kode MCP rejected".to_string()),
+        Ok((status, v)) => err(status, &v),
         Err(e) => AccountResult::Error(e),
     }
 }

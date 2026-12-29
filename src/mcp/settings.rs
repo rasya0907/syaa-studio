@@ -271,6 +271,13 @@ pub struct McpSettings {
     pub account_user_id: u64,
     #[serde(default)]
     pub account_slug: String,
+    /// v14.1: the person's own Kode MCP for the account endpoint, kept
+    /// locally (like the token) so the panel can show/copy it masked and
+    /// snippets can carry the X-MCP-Code header. Server stores only a
+    /// scrypt hash; this copy dies with the install, the code itself is
+    /// what reclaims the address after a reinstall.
+    #[serde(default)]
+    pub account_code: String,
 }
 
 fn default_true() -> bool {
@@ -294,6 +301,7 @@ impl Default for McpSettings {
             ai_sfx: true,
             account_user_id: 0,
             account_slug: String::new(),
+            account_code: String::new(),
         }
     }
 }
