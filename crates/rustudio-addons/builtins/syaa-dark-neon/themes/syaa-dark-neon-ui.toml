@@ -1,0 +1,53 @@
+id = "syaahub.dark-neon"
+name = "Dark Neon"
+appearance = "dark"
+
+[colors]
+bg = "#050510"
+panel = "#0b0b1e"
+panel_alt = "#151532"
+panel_dark = "#08081a"
+menu_bar = "#04040c"
+active_tab = "#1b1b40"
+divider = "#24306e"
+text = "#d8f6ff"
+text_dim = "#93a7c9"
+accent = "#00c8e0"
+select = "#ff2ea6"
+select_bg = "#0b3a4a"
+hover_bg = "#151532"
+hover_3d = "#00e5ff"
+faint_bg = "#0a0a1c"
+info = "#4dd8ff"
+warn = "#ffd166"
+error = "#ff5c7a"
+success = "#2ee6a8"
+selection_text = "#ffffff"
+device_bar_bg = "#04040c"
+device_pill_bg = "#151532"
+device_pill_open_bg = "#d8f6ff"
+device_frame_body = "#000000"
+device_frame_body_grey = "#050510"
+device_side_button = "#24306e"
+device_bezel_feature = "#10102a"
+device_chip_bg = "#151532"
+
+[metrics]
+corner_radius_window = 8
+corner_radius_widget = 6
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+horizontal = true
+colors = ["#050510", "#0d0d2e"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#050510", "#160a33"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.selection]
+colors = ["#083344"]

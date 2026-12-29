@@ -1,0 +1,63 @@
+id = "syaahub.claymorphism"
+name = "Claymorphism"
+appearance = "light"
+
+[tokens]
+plain = "#3b2d5c"
+keyword = { color = "#7c3aed", bold = true }
+bool_nil = { color = "#c2410c", bold = true }
+type_keyword = { color = "#7c3aed", bold = true }
+global = "#be185d"
+function_call = "#5b3df0"
+method_call = "#5b3df0"
+property = "#0369a1"
+self_var = { color = "#0369a1", italic = true }
+string = "#137a3a"
+string_escape = "#c2410c"
+number = "#c2410c"
+comment = { color = "#8b7bb0", italic = true }
+operator = "#7c3aed"
+bracket = "#8b7bb0"
+type_annotation = "#c2410c"
+
+[chrome]
+background = "#fffaf5"
+gutter_bg = "#f3e9ff"
+gutter_fg = "#8b7bb0"
+gutter_active_fg = "#3b2d5c"
+active_line_bg = "#f0e2ff66"
+indent_guide = "#d9c2f266"
+indent_guide_active = "#e85d2688"
+bracket_match_bg = "#e85d263d"
+search_match_bg = "#d94f1638"
+search_active_bg = "#9a620066"
+diag_error_bg = "#c81e1e28"
+diag_warn_bg = "#9a620024"
+diff_added = "#137a3a"
+diff_modified = "#5b3df0"
+diff_removed = "#c81e1e"
+overview_thumb = "#8b7bb064"
+overview_caret = "#e85d26d8"
+
+[autocomplete]
+menu_bg = "#f3e9ff"
+selected_bg = "#ffd9c4"
+primary_text = "#3b2d5c"
+secondary_text = "#6d5b8f"
+selected_text = "#3b2d5c"
+kind_keyword = "#7c3aed"
+kind_local = "#3b2d5c"
+kind_function = "#5b3df0"
+kind_method = "#5b3df0"
+kind_property = "#0369a1"
+kind_event = "#c2410c"
+kind_service = "#137a3a"
+kind_class = "#c2410c"
+kind_enum = "#137a3a"
+kind_enum_item = "#137a3a"
+kind_instance = "#7c3aed"
+kind_global = "#be185d"
+kind_field = "#0369a1"
+kind_type = "#c2410c"
+kind_plugin = "#be185d"
+kind_snippet = "#137a3a"

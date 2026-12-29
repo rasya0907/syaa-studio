@@ -1,4 +1,27 @@
 <p align="center">
+  <img src="assets/icons/syaa-studio-256.png" width="128" alt="Syaa Studio icon">
+</p>
+
+<h1 align="center">Syaa Studio</h1>
+
+<p align="center"><b>Editor Roblox Studio native buat Android, dari Syaa Hub.</b></p>
+
+> **Syaa Studio adalah fork open source dari [rustudio](https://github.com/rustudio-org/rustudio)**
+> (upstream commit `7f68735`), dilisensikan di bawah [GPL-3.0](LICENSE) yang sama.
+> Seluruh kredit engine/editor untuk proyek rustudio dan kontributornya; lihat
+> [CREDITS.md](CREDITS.md). Syaa Studio tidak berafiliasi dengan Roblox Corporation
+> maupun rustudio. README asli upstream ada di bawah pernyataan ini.
+>
+> **Perubahan fork ini (UI/rebrand):** nama app "Syaa Studio", package id Android
+> `id.syaahub.studio`, ikon Syaa Studio, 8 tema bawaan baru (Syaa Hub sebagai
+> default, Liquid Glass, Dark Neon, Claymorphism, Neo-Brutalism, Minimal Swiss,
+> Gradient Mesh, Formal Corporate), telemetry mobile opt-in (default mati),
+> dan update checker default mati sampai fork ini punya feed rilis sendiri.
+> Relay MCP masih memakai upstream untuk sementara.
+
+---
+
+<p align="center">
   <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
 </p>
 

@@ -1,0 +1,53 @@
+id = "syaahub.gradient-mesh"
+name = "Gradient Mesh"
+appearance = "dark"
+
+[colors]
+bg = "#1d0f33"
+panel = "#281645"
+panel_alt = "#38205c"
+panel_dark = "#22123c"
+menu_bar = "#180b2b"
+active_tab = "#452a70"
+divider = "#4d3178"
+text = "#fff5f7"
+text_dim = "#cdb8e8"
+accent = "#ffd166"
+select = "#06d6a0"
+select_bg = "#3d1a5c"
+hover_bg = "#38205c"
+hover_3d = "#ffd166"
+faint_bg = "#241239"
+info = "#9be7ff"
+warn = "#ffd166"
+error = "#ff8fa3"
+success = "#06d6a0"
+selection_text = "#ffffff"
+device_bar_bg = "#180b2b"
+device_pill_bg = "#38205c"
+device_pill_open_bg = "#fff5f7"
+device_frame_body = "#120826"
+device_frame_body_grey = "#1d0f33"
+device_side_button = "#4d3178"
+device_bezel_feature = "#2c1850"
+device_chip_bg = "#38205c"
+
+[metrics]
+corner_radius_window = 14
+corner_radius_widget = 10
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+horizontal = true
+colors = ["#2a1440", "#5c1a4d", "#8a2a4d"]
+stops = [0.0, 0.5, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#1d0f33", "#4d1440", "#7a2a3d"]
+stops = [0.0, 0.5, 1.0]
+
+[chrome.surfaces.selection]
+colors = ["#4d2160"]

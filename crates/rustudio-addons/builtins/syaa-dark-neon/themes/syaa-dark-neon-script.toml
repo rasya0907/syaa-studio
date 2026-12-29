@@ -1,0 +1,63 @@
+id = "syaahub.dark-neon"
+name = "Dark Neon"
+appearance = "dark"
+
+[tokens]
+plain = "#d8f6ff"
+keyword = { color = "#ff2ea6", bold = true }
+bool_nil = { color = "#ffd166", bold = true }
+type_keyword = { color = "#ff2ea6", bold = true }
+global = "#ff7ab8"
+function_call = "#00e5ff"
+method_call = "#00e5ff"
+property = "#9be7ff"
+self_var = { color = "#9be7ff", italic = true }
+string = "#2ee6a8"
+string_escape = "#ffd166"
+number = "#ffd166"
+comment = { color = "#6b7ba8", italic = true }
+operator = "#00e5ff"
+bracket = "#6b7ba8"
+type_annotation = "#ffd166"
+
+[chrome]
+background = "#08081a"
+gutter_bg = "#050510"
+gutter_fg = "#6b7ba8"
+gutter_active_fg = "#d8f6ff"
+active_line_bg = "#15153266"
+indent_guide = "#24306e66"
+indent_guide_active = "#00c8e088"
+bracket_match_bg = "#00c8e03d"
+search_match_bg = "#ff2ea638"
+search_active_bg = "#ffd16666"
+diag_error_bg = "#ff5c7a28"
+diag_warn_bg = "#ffd16624"
+diff_added = "#2ee6a8"
+diff_modified = "#4dd8ff"
+diff_removed = "#ff5c7a"
+overview_thumb = "#6b7ba864"
+overview_caret = "#00c8e0d8"
+
+[autocomplete]
+menu_bg = "#050510"
+selected_bg = "#0b3a4a"
+primary_text = "#d8f6ff"
+secondary_text = "#93a7c9"
+selected_text = "#ffffff"
+kind_keyword = "#ff2ea6"
+kind_local = "#d8f6ff"
+kind_function = "#00e5ff"
+kind_method = "#00e5ff"
+kind_property = "#9be7ff"
+kind_event = "#ffd166"
+kind_service = "#2ee6a8"
+kind_class = "#ffd166"
+kind_enum = "#2ee6a8"
+kind_enum_item = "#2ee6a8"
+kind_instance = "#00e5ff"
+kind_global = "#ff7ab8"
+kind_field = "#9be7ff"
+kind_type = "#ffd166"
+kind_plugin = "#ff7ab8"
+kind_snippet = "#2ee6a8"

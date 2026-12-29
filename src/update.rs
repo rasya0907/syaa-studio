@@ -16,6 +16,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// GitHub's latest release: never a draft or a pre-release, so a stable
 /// build is only ever offered stable releases.
+/// TODO(Syaa Studio): point FEED / ANDROID_FEED at the fork's own release
+/// feed, then re-enable the default in rustudio_settings::update_check().
+/// Until then update checks stay off so Syaa Studio users are never offered
+/// upstream Rustudio builds.
 const FEED: &str = "https://api.github.com/repos/rustudio-org/rustudio/releases/latest";
 /// Android early-release beta manifest hosted on web.rustudio.org.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -151,7 +155,9 @@ impl Updater {
     /// Manually checks for an update right now, clearing any active snooze and
     /// displaying checking / up-to-date / error feedback.
     pub fn check_now(&mut self) {
-        if cfg!(target_os = "ios") {
+        // Syaa Studio fork: manual checks also stay off while the feed still
+        // points at upstream Rustudio releases (see FEED TODO above).
+        if cfg!(target_os = "ios") || !rustudio_core::rustudio_settings::update_check() {
             return;
         }
         self.hidden = false;
@@ -228,7 +234,7 @@ impl Updater {
                         // Header: logo, title and subtitle, close.
                         let (title, subtitle) = match &stage {
                             Stage::Checking { .. } => ("Checking for updates…".to_string(), format!("Current version {ours}")),
-                            Stage::UpToDate(_) => ("You're up to date".to_string(), format!("Rustudio {ours} is the latest build.")),
+                            Stage::UpToDate(_) => ("You're up to date".to_string(), format!("Syaa Studio {ours} is the latest build.")),
                             Stage::Available(r) => {
                                 let sub = if r.version_code > 0 && r.version == ours {
                                     format!("{ours} (build {})", r.version_code)

@@ -1,0 +1,12 @@
+schema = 1
+id = "syaahub.gradient-mesh"
+name = "Gradient Mesh"
+version = "1.0.0"
+author = "Syaa Hub"
+description = "Ungu-pink mesh gelap dengan aksen kuning dan hijau mint."
+min_rustudio = "0.11.0"
+platforms = ["desktop", "web"]
+
+[contributes]
+ui_themes = ["themes/syaa-gradient-mesh-ui.toml"]
+script_themes = ["themes/syaa-gradient-mesh-script.toml"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a signed Android APK for Rustudio using the Android SDK/NDK directly
+# Builds a signed Android APK for Syaa Studio (fork of Rustudio) using the Android SDK/NDK directly
 # (no Gradle required).
 
 #   tools/android/build-apk.sh                 # arm64-v8a release APK (real devices)
@@ -9,11 +9,20 @@
 #   tools/android/build-apk.sh --profile agent # faster incremental build profile
 #   tools/android/build-apk.sh --release       # force release-android LTO profile
 
-# Output: target/android/rustudio-<version>-<abi>.apk
+# Output: target/android/syaa-studio-<version>-<abi>.apk
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
+
+# Launcher icons are committed base64-encoded (snapshot push is text-only);
+# materialize the PNGs the build and src/icons.rs expect.
+for size in 48 64 128 256; do
+    icon="$ROOT/assets/icons/syaa-studio-$size.png"
+    if [ ! -f "$icon" ] && [ -f "$icon.b64" ]; then
+        base64 -d "$icon.b64" > "$icon"
+    fi
+done
 
 ABIS=("arm64-v8a")
 OUT_SUFFIX="arm64-v8a"
@@ -193,11 +202,11 @@ mkdir -p \
     "$STAGE/res/mipmap-xxxhdpi"
 mkdir -p "$STAGE/res/xml"
 cp "$ROOT/tools/android/data_extraction_rules.xml" "$STAGE/res/xml/"
-cp "$ROOT/assets/icons/rustudio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
 
 # 4. Stage bundled runtime resources (extracted on launch by RustudioActivity).
 cp "$ROOT/api-dump.json" "$STAGE/assets/resources/api-dump.json"
@@ -211,7 +220,7 @@ javac \
     --release 11 \
     -classpath "$ANDROID_JAR" \
     -d "$STAGE/classes" \
-    "$ROOT"/tools/android/java/io/github/rippelz/rustudio/*.java
+    "$ROOT"/tools/android/java/id/syaahub/studio/*.java
 
 "$BUILD_TOOLS/d8" \
     --min-api "$API_LEVEL" \
@@ -266,10 +275,10 @@ if [ ! -f "$KEYSTORE" ]; then
         -keyalg RSA \
         -keysize 2048 \
         -validity 10000 \
-        -dname "CN=Rustudio Debug,O=Rustudio,C=US" >/dev/null 2>&1
+        -dname "CN=Syaa Studio Debug,O=Syaa Hub,C=ID" >/dev/null 2>&1
 fi
 
-FINAL_APK="$OUT/rustudio-${VERSION}-${OUT_SUFFIX}.apk"
+FINAL_APK="$OUT/syaa-studio-${VERSION}-${OUT_SUFFIX}.apk"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
     --ks-pass "pass:$KS_PASS" \

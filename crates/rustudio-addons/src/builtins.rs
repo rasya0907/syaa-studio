@@ -1,6 +1,8 @@
 //! Bundled built-in addons embedded directly into the binary (Desktop & Web).
 
-pub const DEFAULT_UI_THEME_ID: &str = "rustudio.studio-dark";
+/// Syaa Studio fork: default UI theme is the Syaa Hub theme (see builtins/syaa-*).
+pub const DEFAULT_UI_THEME_ID: &str = "syaahub.syaa-hub";
+pub const SYAA_HUB_THEME_ID: &str = "syaahub.syaa-hub";
 pub const STUDIO_LIGHT_THEME_ID: &str = "rustudio.studio-light";
 pub const HIGH_CONTRAST_THEME_ID: &str = "rustudio.high-contrast";
 pub const RETRO_2013_ADDON_ID: &str = "rustudio.retro-2013";
@@ -154,6 +156,118 @@ pub const BUILTIN_ADDONS: &[BuiltinAddon] = &[
             (
                 "themes/rose-vampire-script.toml",
                 include_bytes!("../builtins/rose-vampire/themes/rose-vampire-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-syaa-hub/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-syaa-hub-ui.toml",
+                include_bytes!("../builtins/syaa-syaa-hub/themes/syaa-syaa-hub-ui.toml"),
+            ),
+            (
+                "themes/syaa-syaa-hub-script.toml",
+                include_bytes!("../builtins/syaa-syaa-hub/themes/syaa-syaa-hub-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-liquid-glass/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-liquid-glass-ui.toml",
+                include_bytes!("../builtins/syaa-liquid-glass/themes/syaa-liquid-glass-ui.toml"),
+            ),
+            (
+                "themes/syaa-liquid-glass-script.toml",
+                include_bytes!("../builtins/syaa-liquid-glass/themes/syaa-liquid-glass-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-dark-neon/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-dark-neon-ui.toml",
+                include_bytes!("../builtins/syaa-dark-neon/themes/syaa-dark-neon-ui.toml"),
+            ),
+            (
+                "themes/syaa-dark-neon-script.toml",
+                include_bytes!("../builtins/syaa-dark-neon/themes/syaa-dark-neon-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-claymorphism/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-claymorphism-ui.toml",
+                include_bytes!("../builtins/syaa-claymorphism/themes/syaa-claymorphism-ui.toml"),
+            ),
+            (
+                "themes/syaa-claymorphism-script.toml",
+                include_bytes!("../builtins/syaa-claymorphism/themes/syaa-claymorphism-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-neo-brutalism/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-neo-brutalism-ui.toml",
+                include_bytes!("../builtins/syaa-neo-brutalism/themes/syaa-neo-brutalism-ui.toml"),
+            ),
+            (
+                "themes/syaa-neo-brutalism-script.toml",
+                include_bytes!("../builtins/syaa-neo-brutalism/themes/syaa-neo-brutalism-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-minimal-swiss/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-minimal-swiss-ui.toml",
+                include_bytes!("../builtins/syaa-minimal-swiss/themes/syaa-minimal-swiss-ui.toml"),
+            ),
+            (
+                "themes/syaa-minimal-swiss-script.toml",
+                include_bytes!("../builtins/syaa-minimal-swiss/themes/syaa-minimal-swiss-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-gradient-mesh/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-gradient-mesh-ui.toml",
+                include_bytes!("../builtins/syaa-gradient-mesh/themes/syaa-gradient-mesh-ui.toml"),
+            ),
+            (
+                "themes/syaa-gradient-mesh-script.toml",
+                include_bytes!("../builtins/syaa-gradient-mesh/themes/syaa-gradient-mesh-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-formal-corporate/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-formal-corporate-ui.toml",
+                include_bytes!("../builtins/syaa-formal-corporate/themes/syaa-formal-corporate-ui.toml"),
+            ),
+            (
+                "themes/syaa-formal-corporate-script.toml",
+                include_bytes!("../builtins/syaa-formal-corporate/themes/syaa-formal-corporate-script.toml"),
             ),
         ],
         default_enabled: true,
@@ -344,7 +458,7 @@ mod tests {
     fn builtin_studio_dark_matches_base_dark_exactly() {
         let dark_file = std::str::from_utf8(BUILTIN_ADDONS[0].files[0].1).unwrap();
         let (theme, warnings) =
-            UiTheme::parse_toml(dark_file, DEFAULT_UI_THEME_ID, "Studio Dark").unwrap();
+            UiTheme::parse_toml(dark_file, "rustudio.studio-dark", "Studio Dark").unwrap();
         assert!(warnings.is_empty());
         assert_eq!(theme, UiTheme::base_dark());
     }

@@ -1,0 +1,53 @@
+id = "syaahub.liquid-glass"
+name = "Liquid Glass"
+appearance = "light"
+
+[colors]
+bg = "#e8f2fb"
+panel = "#f4f9ff"
+panel_alt = "#dbeafe"
+panel_dark = "#e2eefb"
+menu_bar = "#eef6ff"
+active_tab = "#cfe6ff"
+divider = "#b9d2ea"
+text = "#10203a"
+text_dim = "#4a6076"
+accent = "#0a6cff"
+select = "#0a84ff"
+select_bg = "#bcd9ff"
+hover_bg = "#e2eefb"
+hover_3d = "#0a84ff"
+faint_bg = "#eef6ff"
+info = "#0057c2"
+warn = "#9a6200"
+error = "#c81e1e"
+success = "#137a3a"
+selection_text = "#10203a"
+device_bar_bg = "#dcebf8"
+device_pill_bg = "#ffffff"
+device_pill_open_bg = "#10203a"
+device_frame_body = "#1c2733"
+device_frame_body_grey = "#2a3644"
+device_side_button = "#8aa4ba"
+device_bezel_feature = "#3c4c5e"
+device_chip_bg = "#ffffff"
+
+[metrics]
+corner_radius_window = 16
+corner_radius_widget = 12
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+horizontal = true
+colors = ["#dcefff", "#eef7ff", "#ffe9f4"]
+stops = [0.0, 0.5, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#cfeaff", "#f3e9ff"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.card]
+colors = ["#ffffff"]

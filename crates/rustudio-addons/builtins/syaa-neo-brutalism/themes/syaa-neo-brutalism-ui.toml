@@ -1,0 +1,51 @@
+id = "syaahub.neo-brutalism"
+name = "Neo-Brutalism"
+appearance = "light"
+
+[colors]
+bg = "#fff6d8"
+panel = "#ffffff"
+panel_alt = "#ffeeb0"
+panel_dark = "#fff2c4"
+menu_bar = "#ffd23f"
+active_tab = "#ffd9e2"
+divider = "#111111"
+text = "#111111"
+text_dim = "#4d4d4d"
+accent = "#d90452"
+select = "#d90452"
+select_bg = "#ffd9e2"
+hover_bg = "#fff2c4"
+hover_3d = "#0b7a6e"
+faint_bg = "#fffaf0"
+info = "#0b4fd9"
+warn = "#8a5a00"
+error = "#c81e1e"
+success = "#0b6e2f"
+selection_text = "#111111"
+device_bar_bg = "#ffd23f"
+device_pill_bg = "#ffffff"
+device_pill_open_bg = "#111111"
+device_frame_body = "#111111"
+device_frame_body_grey = "#262626"
+device_side_button = "#4d4d4d"
+device_bezel_feature = "#333333"
+device_chip_bg = "#ffffff"
+
+[metrics]
+corner_radius_window = 3
+corner_radius_widget = 2
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+colors = ["#ffd23f"]
+
+[chrome.surfaces.welcome]
+colors = ["#ffd23f", "#ffe873"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.selection]
+colors = ["#ffd9e2"]

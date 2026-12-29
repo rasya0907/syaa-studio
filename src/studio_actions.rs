@@ -1561,14 +1561,14 @@ impl Editor {
         if self.start.visible {
             if let Some(j) = self.cloud.join.as_ref().filter(|j| j.error.is_none()) {
                 let target = if j.name.is_empty() { format!("Place {}", j.place) } else { j.name.clone() };
-                return format!("Opening {target}… - Rustudio");
+                return format!("Opening {target}… - Syaa Studio");
             }
-            return "Rustudio".into();
+            return "Syaa Studio".into();
         }
         let doc = &self.game.doc;
         let name = if doc.title.is_empty() { "Untitled" } else { &doc.title };
         let dirty = if doc.dirty() { "• " } else { "" };
-        format!("{dirty}{name}{details} - Rustudio")
+        format!("{dirty}{name}{details} - Syaa Studio")
     }
 
     /// The menu bar: Studio's menus in Studio's order.
@@ -2077,7 +2077,7 @@ impl Editor {
         let mut open = true;
         let mut close_clicked = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let win_w = (ctx.content_rect().width() - 24.0).clamp(280.0, 380.0);
-        egui::Window::new("About rustudio")
+        egui::Window::new("About Syaa Studio")
             .id(egui::Id::new("about_rustudio_modal"))
             .open(&mut open)
             .collapsible(false)
@@ -2102,7 +2102,7 @@ impl Editor {
                     let title_font = egui::FontId::proportional(20.0);
                     let pill_font = egui::FontId::proportional(11.5);
                     let title_w = ui.fonts_mut(|f| {
-                        f.layout_no_wrap("rustudio".into(), title_font.clone(), theme::text())
+                        f.layout_no_wrap("Syaa Studio".into(), title_font.clone(), theme::text())
                             .size()
                             .x
                     });
@@ -2116,7 +2116,7 @@ impl Editor {
                     ui.horizontal(|ui| {
                         ui.add_space(lead);
                         ui.label(
-                            RichText::new("rustudio")
+                            RichText::new("Syaa Studio")
                                 .size(20.0)
                                 .strong()
                                 .color(theme::text()),
@@ -2144,12 +2144,12 @@ impl Editor {
 
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("A native editor for Roblox places.")
+                        RichText::new("A native editor for Roblox places, by Syaa Hub.")
                             .size(13.0)
                             .color(theme::text()),
                     );
                     ui.label(
-                        RichText::new("Independent open-source project — not made by Roblox.")
+                        RichText::new("Based on Rustudio (GPL-3.0). Independent open-source project — not made by Roblox.")
                             .small()
                             .color(theme::text_dim()),
                     );

@@ -1,4 +1,4 @@
-//! JNI bridge to the Android host activity (`io.github.rippelz.rustudio.RustudioActivity`).
+//! JNI bridge to the Android host activity (`id.syaahub.studio.RustudioActivity`).
 //!
 //! Only compiled for `target_os = "android"`. Initialized once in
 //! `crates/rustudio-android/src/lib.rs` (`android_main`) with the JVM and
@@ -796,7 +796,7 @@ pub fn finish_activity() {
 }
 
 /// Returns the user-accessible external logs directory
-/// (`Android/data/io.github.rippelz.rustudio/files/Logs`).
+/// (`Android/data/id.syaahub.studio/files/Logs`).
 pub fn logs_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| call_string("getExternalLogsDir").map(PathBuf::from))

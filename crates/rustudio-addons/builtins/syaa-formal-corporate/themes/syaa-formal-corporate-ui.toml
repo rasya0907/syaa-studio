@@ -1,0 +1,49 @@
+id = "syaahub.formal-corporate"
+name = "Formal Corporate"
+appearance = "light"
+
+[colors]
+bg = "#e8edf5"
+panel = "#ffffff"
+panel_alt = "#dbe5f0"
+panel_dark = "#eef3fa"
+menu_bar = "#dbe5f0"
+active_tab = "#c9d8ec"
+divider = "#c4d0e2"
+text = "#16283f"
+text_dim = "#4c5f7a"
+accent = "#1b4f9c"
+select = "#1b4f9c"
+select_bg = "#c9d8ec"
+hover_bg = "#eef3fa"
+hover_3d = "#c9a227"
+faint_bg = "#f4f8fc"
+info = "#1b4f9c"
+warn = "#8a5a00"
+error = "#c81e1e"
+success = "#0b6e2f"
+selection_text = "#16283f"
+device_bar_bg = "#dbe5f0"
+device_pill_bg = "#ffffff"
+device_pill_open_bg = "#16283f"
+device_frame_body = "#16283f"
+device_frame_body_grey = "#22385a"
+device_side_button = "#7d93b5"
+device_bezel_feature = "#2f4a73"
+device_chip_bg = "#ffffff"
+
+[metrics]
+corner_radius_window = 6
+corner_radius_widget = 4
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+colors = ["#dbe5f0", "#eef3fa"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#e8edf5", "#f7fafd"]
+stops = [0.0, 1.0]

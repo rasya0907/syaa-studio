@@ -92,8 +92,9 @@ pub enum OptKind {
     KeymapPreset,
 }
 
-/// Default UI theme addon id (`rustudio.studio-dark`).
-pub const DEFAULT_UI_THEME: &str = "rustudio.studio-dark";
+/// Default UI theme addon id. Syaa Studio fork: the Syaa Hub theme
+/// (`syaahub.syaa-hub`, see crates/rustudio-addons/builtins/syaa-syaa-hub).
+pub const DEFAULT_UI_THEME: &str = "syaahub.syaa-hub";
 /// Default script theme id (`studio-settings` = use Studio Settings colors).
 pub const DEFAULT_SCRIPT_THEME: &str = "studio-settings";
 /// Default icon pack id (`default` = bundled Tabler icons).
@@ -1251,13 +1252,14 @@ pub fn debug_logging() -> bool {
 }
 
 /// Early-release mobile (Android / iOS) auto-upload of scrubbed diagnostics &
-/// perf heartbeats (`RUSTUDIO_AUTO_TELEMETRY`, then saved, defaulting to `true`
-/// on Android and iOS).
+/// perf heartbeats (`RUSTUDIO_AUTO_TELEMETRY`, then saved). Syaa Studio fork:
+/// opt-in only, defaulting to `false` — user devices must not report to the
+/// upstream rustudio endpoint unless the user explicitly enables it.
 pub fn android_auto_telemetry() -> bool {
     if !cfg!(any(target_os = "android", target_os = "ios")) {
         return false;
     }
-    resolve_bool_on_default(
+    resolve_bool_off_default(
         env("RUSTUDIO_AUTO_TELEMETRY").as_deref(),
         saved("android_auto_telemetry").as_ref(),
     )
@@ -1401,10 +1403,13 @@ pub fn classic_death_sound_use() -> bool {
     env("RUSTUDIO_NO_STUDIO_FETCH").is_some() || saved("classic_death_sound").and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
-/// The GitHub release check at start (`RUSTUDIO_UI_SHOTS` keeps it off too).
+/// The release check at start (`RUSTUDIO_UI_SHOTS` keeps it off too).
+/// Syaa Studio fork: default off — the upstream feed would offer Rustudio
+/// builds to Syaa Studio users. Re-enable once the fork publishes its own
+/// release feed (see src/update.rs FEED / ANDROID_FEED).
 pub fn update_check() -> bool {
     env("RUSTUDIO_UI_SHOTS").is_none()
-        && resolve_off_switch(env("RUSTUDIO_NO_UPDATE_CHECK").is_some(), saved("update_check").as_ref(), true)
+        && resolve_off_switch(env("RUSTUDIO_NO_UPDATE_CHECK").is_some(), saved("update_check").as_ref(), false)
 }
 
 pub fn local_assets() -> Option<PathBuf> {
@@ -2299,17 +2304,17 @@ pub fn resolve_addon_choice(env: Option<&str>, saved: Option<&Value>, default: &
     default.to_string()
 }
 
-/// Active UI theme addon id (`RUSTUDIO_UI_THEME` > saved `addon_ui_theme` > `"rustudio.studio-dark"`).
+/// Active UI theme addon id (`RUSTUDIO_UI_THEME` > saved `addon_ui_theme` > `"syaahub.syaa-hub"`).
 pub fn resolve_ui_theme(env: Option<&str>, saved: Option<&Value>) -> String {
     resolve_addon_choice(env, saved, DEFAULT_UI_THEME)
 }
 
-/// Active UI theme addon id (`RUSTUDIO_UI_THEME`, then saved, then `"rustudio.studio-dark"`).
+/// Active UI theme addon id (`RUSTUDIO_UI_THEME`, then saved, then `"syaahub.syaa-hub"`).
 pub fn addon_ui_theme() -> String {
     resolve_ui_theme(env("RUSTUDIO_UI_THEME").as_deref(), saved("addon_ui_theme").as_ref())
 }
 
-/// Persists the chosen UI theme id (removing the key when reset to `"rustudio.studio-dark"`).
+/// Persists the chosen UI theme id (removing the key when reset to `"syaahub.syaa-hub"`).
 pub fn set_addon_ui_theme(id: &str) {
     let t = id.trim();
     set(

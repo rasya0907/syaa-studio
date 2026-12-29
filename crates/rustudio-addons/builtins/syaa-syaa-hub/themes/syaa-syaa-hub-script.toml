@@ -1,0 +1,63 @@
+id = "syaahub.syaa-hub"
+name = "Syaa Hub"
+appearance = "dark"
+
+[tokens]
+plain = "#f4ead8"
+keyword = { color = "#8fe3ff", bold = true }
+bool_nil = { color = "#ffb86b", bold = true }
+type_keyword = { color = "#8fe3ff", bold = true }
+global = "#ff9db0"
+function_call = "#7aa2ff"
+method_call = "#7aa2ff"
+property = "#c9f4ff"
+self_var = { color = "#c9f4ff", italic = true }
+string = "#a6e3a1"
+string_escape = "#ffb86b"
+number = "#ffb86b"
+comment = { color = "#8a8fa8", italic = true }
+operator = "#8fe3ff"
+bracket = "#8a8fa8"
+type_annotation = "#ffb86b"
+
+[chrome]
+background = "#0e0e16"
+gutter_bg = "#0b0b10"
+gutter_fg = "#8a8fa8"
+gutter_active_fg = "#f4ead8"
+active_line_bg = "#1d1d2b66"
+indent_guide = "#2a2a4066"
+indent_guide_active = "#4d6fff88"
+bracket_match_bg = "#4d6fff3d"
+search_match_bg = "#8fe3ff38"
+search_active_bg = "#f0c85a66"
+diag_error_bg = "#ff7a7228"
+diag_warn_bg = "#f0c85a24"
+diff_added = "#4ec978"
+diff_modified = "#8fe3ff"
+diff_removed = "#ff7a72"
+overview_thumb = "#8a8fa864"
+overview_caret = "#4d6fffd8"
+
+[autocomplete]
+menu_bg = "#0b0b10"
+selected_bg = "#1c2f7a"
+primary_text = "#f4ead8"
+secondary_text = "#b8b2a4"
+selected_text = "#ffffff"
+kind_keyword = "#8fe3ff"
+kind_local = "#f4ead8"
+kind_function = "#7aa2ff"
+kind_method = "#7aa2ff"
+kind_property = "#c9f4ff"
+kind_event = "#ffb86b"
+kind_service = "#4ec978"
+kind_class = "#ffb86b"
+kind_enum = "#a6e3a1"
+kind_enum_item = "#4ec978"
+kind_instance = "#8fe3ff"
+kind_global = "#ff9db0"
+kind_field = "#c9f4ff"
+kind_type = "#ffb86b"
+kind_plugin = "#ff9db0"
+kind_snippet = "#a6e3a1"

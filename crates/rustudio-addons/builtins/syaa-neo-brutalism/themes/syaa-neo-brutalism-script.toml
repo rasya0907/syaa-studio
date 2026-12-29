@@ -1,0 +1,63 @@
+id = "syaahub.neo-brutalism"
+name = "Neo-Brutalism"
+appearance = "light"
+
+[tokens]
+plain = "#111111"
+keyword = { color = "#d90452", bold = true }
+bool_nil = { color = "#b45309", bold = true }
+type_keyword = { color = "#d90452", bold = true }
+global = "#7c3aed"
+function_call = "#0b4fd9"
+method_call = "#0b4fd9"
+property = "#0b7a6e"
+self_var = { color = "#0b7a6e", italic = true }
+string = "#0b6e2f"
+string_escape = "#b45309"
+number = "#b45309"
+comment = { color = "#6b6b6b", italic = true }
+operator = "#111111"
+bracket = "#6b6b6b"
+type_annotation = "#b45309"
+
+[chrome]
+background = "#ffffff"
+gutter_bg = "#fff2c4"
+gutter_fg = "#6b6b6b"
+gutter_active_fg = "#111111"
+active_line_bg = "#ffeeb066"
+indent_guide = "#11111166"
+indent_guide_active = "#d9045288"
+bracket_match_bg = "#d904523d"
+search_match_bg = "#d9045238"
+search_active_bg = "#8a5a0066"
+diag_error_bg = "#c81e1e28"
+diag_warn_bg = "#8a5a0024"
+diff_added = "#0b6e2f"
+diff_modified = "#0b4fd9"
+diff_removed = "#c81e1e"
+overview_thumb = "#6b6b6b64"
+overview_caret = "#d90452d8"
+
+[autocomplete]
+menu_bg = "#fff2c4"
+selected_bg = "#ffd9e2"
+primary_text = "#111111"
+secondary_text = "#4d4d4d"
+selected_text = "#111111"
+kind_keyword = "#d90452"
+kind_local = "#111111"
+kind_function = "#0b4fd9"
+kind_method = "#0b4fd9"
+kind_property = "#0b7a6e"
+kind_event = "#b45309"
+kind_service = "#0b6e2f"
+kind_class = "#b45309"
+kind_enum = "#0b6e2f"
+kind_enum_item = "#0b6e2f"
+kind_instance = "#111111"
+kind_global = "#7c3aed"
+kind_field = "#0b7a6e"
+kind_type = "#b45309"
+kind_plugin = "#7c3aed"
+kind_snippet = "#0b6e2f"

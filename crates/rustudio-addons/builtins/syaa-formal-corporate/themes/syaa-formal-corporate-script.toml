@@ -1,0 +1,63 @@
+id = "syaahub.formal-corporate"
+name = "Formal Corporate"
+appearance = "light"
+
+[tokens]
+plain = "#16283f"
+keyword = { color = "#1b4f9c", bold = true }
+bool_nil = { color = "#8a5a00", bold = true }
+type_keyword = { color = "#1b4f9c", bold = true }
+global = "#7c2d52"
+function_call = "#1b4f9c"
+method_call = "#1b4f9c"
+property = "#33526e"
+self_var = { color = "#33526e", italic = true }
+string = "#0b6e2f"
+string_escape = "#8a5a00"
+number = "#8a5a00"
+comment = { color = "#7186a3", italic = true }
+operator = "#16283f"
+bracket = "#7186a3"
+type_annotation = "#8a5a00"
+
+[chrome]
+background = "#ffffff"
+gutter_bg = "#eef3fa"
+gutter_fg = "#7186a3"
+gutter_active_fg = "#16283f"
+active_line_bg = "#dbe5f066"
+indent_guide = "#c4d0e266"
+indent_guide_active = "#1b4f9c88"
+bracket_match_bg = "#1b4f9c3d"
+search_match_bg = "#1b4f9c38"
+search_active_bg = "#8a5a0066"
+diag_error_bg = "#c81e1e28"
+diag_warn_bg = "#8a5a0024"
+diff_added = "#0b6e2f"
+diff_modified = "#1b4f9c"
+diff_removed = "#c81e1e"
+overview_thumb = "#7186a364"
+overview_caret = "#1b4f9cd8"
+
+[autocomplete]
+menu_bg = "#eef3fa"
+selected_bg = "#c9d8ec"
+primary_text = "#16283f"
+secondary_text = "#4c5f7a"
+selected_text = "#16283f"
+kind_keyword = "#1b4f9c"
+kind_local = "#16283f"
+kind_function = "#1b4f9c"
+kind_method = "#1b4f9c"
+kind_property = "#33526e"
+kind_event = "#8a5a00"
+kind_service = "#0b6e2f"
+kind_class = "#8a5a00"
+kind_enum = "#0b6e2f"
+kind_enum_item = "#0b6e2f"
+kind_instance = "#16283f"
+kind_global = "#7c2d52"
+kind_field = "#33526e"
+kind_type = "#8a5a00"
+kind_plugin = "#7c2d52"
+kind_snippet = "#0b6e2f"

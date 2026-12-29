@@ -1,0 +1,53 @@
+id = "syaahub.claymorphism"
+name = "Claymorphism"
+appearance = "light"
+
+[colors]
+bg = "#f3e9ff"
+panel = "#fffaf5"
+panel_alt = "#f0e2ff"
+panel_dark = "#f7ecff"
+menu_bar = "#faf1ff"
+active_tab = "#e6d4ff"
+divider = "#d9c2f2"
+text = "#3b2d5c"
+text_dim = "#6d5b8f"
+accent = "#e85d26"
+select = "#d94f16"
+select_bg = "#ffd9c4"
+hover_bg = "#f7ecff"
+hover_3d = "#5cc8ff"
+faint_bg = "#faf3ff"
+info = "#5b3df0"
+warn = "#9a6200"
+error = "#c81e1e"
+success = "#137a3a"
+selection_text = "#3b2d5c"
+device_bar_bg = "#eadcff"
+device_pill_bg = "#ffffff"
+device_pill_open_bg = "#3b2d5c"
+device_frame_body = "#3b2d5c"
+device_frame_body_grey = "#4a3a70"
+device_side_button = "#b79ce0"
+device_bezel_feature = "#5c4a86"
+device_chip_bg = "#ffffff"
+
+[metrics]
+corner_radius_window = 18
+corner_radius_widget = 14
+item_spacing = [6.0, 4.0]
+button_padding = [6.0, 2.0]
+tab_bar_height = 24.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+horizontal = true
+colors = ["#f3e9ff", "#ffe9f0"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#efe4ff", "#fff3e4"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.card]
+colors = ["#ffffff"]

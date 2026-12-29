@@ -1,0 +1,12 @@
+schema = 1
+id = "syaahub.syaa-hub"
+name = "Syaa Hub"
+version = "1.0.0"
+author = "Syaa Hub"
+description = "Tema default Syaa Studio: hitam, cream, royal blue, aksen blue chrome khas Syaa Hub."
+min_rustudio = "0.11.0"
+platforms = ["desktop", "web"]
+
+[contributes]
+ui_themes = ["themes/syaa-syaa-hub-ui.toml"]
+script_themes = ["themes/syaa-syaa-hub-script.toml"]

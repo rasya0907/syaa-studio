@@ -1,0 +1,63 @@
+id = "syaahub.liquid-glass"
+name = "Liquid Glass"
+appearance = "light"
+
+[tokens]
+plain = "#10203a"
+keyword = { color = "#7c3aed", bold = true }
+bool_nil = { color = "#b45309", bold = true }
+type_keyword = { color = "#7c3aed", bold = true }
+global = "#be185d"
+function_call = "#0057c2"
+method_call = "#0057c2"
+property = "#0369a1"
+self_var = { color = "#0369a1", italic = true }
+string = "#137a3a"
+string_escape = "#b45309"
+number = "#b45309"
+comment = { color = "#64748b", italic = true }
+operator = "#0369a1"
+bracket = "#64748b"
+type_annotation = "#b45309"
+
+[chrome]
+background = "#f4f9ff"
+gutter_bg = "#e8f2fb"
+gutter_fg = "#64748b"
+gutter_active_fg = "#10203a"
+active_line_bg = "#dbeafe66"
+indent_guide = "#b9d2ea66"
+indent_guide_active = "#0a6cff88"
+bracket_match_bg = "#0a6cff3d"
+search_match_bg = "#0a84ff38"
+search_active_bg = "#9a620066"
+diag_error_bg = "#c81e1e28"
+diag_warn_bg = "#9a620024"
+diff_added = "#137a3a"
+diff_modified = "#0057c2"
+diff_removed = "#c81e1e"
+overview_thumb = "#64748b64"
+overview_caret = "#0a6cffd8"
+
+[autocomplete]
+menu_bg = "#e8f2fb"
+selected_bg = "#bcd9ff"
+primary_text = "#10203a"
+secondary_text = "#4a6076"
+selected_text = "#10203a"
+kind_keyword = "#7c3aed"
+kind_local = "#10203a"
+kind_function = "#0057c2"
+kind_method = "#0057c2"
+kind_property = "#0369a1"
+kind_event = "#b45309"
+kind_service = "#137a3a"
+kind_class = "#b45309"
+kind_enum = "#137a3a"
+kind_enum_item = "#137a3a"
+kind_instance = "#0369a1"
+kind_global = "#be185d"
+kind_field = "#0369a1"
+kind_type = "#b45309"
+kind_plugin = "#be185d"
+kind_snippet = "#137a3a"

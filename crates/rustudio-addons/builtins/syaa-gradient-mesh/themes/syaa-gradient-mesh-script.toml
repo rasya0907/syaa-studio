@@ -1,0 +1,63 @@
+id = "syaahub.gradient-mesh"
+name = "Gradient Mesh"
+appearance = "dark"
+
+[tokens]
+plain = "#fff5f7"
+keyword = { color = "#ffd166", bold = true }
+bool_nil = { color = "#ffb86b", bold = true }
+type_keyword = { color = "#ffd166", bold = true }
+global = "#ff8fa3"
+function_call = "#9be7ff"
+method_call = "#9be7ff"
+property = "#e3c8ff"
+self_var = { color = "#e3c8ff", italic = true }
+string = "#06d6a0"
+string_escape = "#ffb86b"
+number = "#ffb86b"
+comment = { color = "#9a86c4", italic = true }
+operator = "#ffd166"
+bracket = "#9a86c4"
+type_annotation = "#ffb86b"
+
+[chrome]
+background = "#22123c"
+gutter_bg = "#1d0f33"
+gutter_fg = "#9a86c4"
+gutter_active_fg = "#fff5f7"
+active_line_bg = "#38205c66"
+indent_guide = "#4d317866"
+indent_guide_active = "#ffd16688"
+bracket_match_bg = "#ffd1663d"
+search_match_bg = "#06d6a038"
+search_active_bg = "#ffd16666"
+diag_error_bg = "#ff8fa328"
+diag_warn_bg = "#ffd16624"
+diff_added = "#06d6a0"
+diff_modified = "#9be7ff"
+diff_removed = "#ff8fa3"
+overview_thumb = "#9a86c464"
+overview_caret = "#ffd166d8"
+
+[autocomplete]
+menu_bg = "#1d0f33"
+selected_bg = "#3d1a5c"
+primary_text = "#fff5f7"
+secondary_text = "#cdb8e8"
+selected_text = "#ffffff"
+kind_keyword = "#ffd166"
+kind_local = "#fff5f7"
+kind_function = "#9be7ff"
+kind_method = "#9be7ff"
+kind_property = "#e3c8ff"
+kind_event = "#ffb86b"
+kind_service = "#06d6a0"
+kind_class = "#ffb86b"
+kind_enum = "#06d6a0"
+kind_enum_item = "#06d6a0"
+kind_instance = "#ffd166"
+kind_global = "#ff8fa3"
+kind_field = "#e3c8ff"
+kind_type = "#ffb86b"
+kind_plugin = "#ff8fa3"
+kind_snippet = "#06d6a0"

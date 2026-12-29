@@ -1,0 +1,63 @@
+id = "syaahub.minimal-swiss"
+name = "Minimal Swiss"
+appearance = "light"
+
+[tokens]
+plain = "#141414"
+keyword = { color = "#d90413", bold = true }
+bool_nil = { color = "#b45309", bold = true }
+type_keyword = { color = "#d90413", bold = true }
+global = "#7c3aed"
+function_call = "#0b4fd9"
+method_call = "#0b4fd9"
+property = "#3f3f46"
+self_var = { color = "#3f3f46", italic = true }
+string = "#0b6e2f"
+string_escape = "#b45309"
+number = "#b45309"
+comment = { color = "#8a8a86", italic = true }
+operator = "#141414"
+bracket = "#8a8a86"
+type_annotation = "#b45309"
+
+[chrome]
+background = "#ffffff"
+gutter_bg = "#f4f4f2"
+gutter_fg = "#8a8a86"
+gutter_active_fg = "#141414"
+active_line_bg = "#ececea66"
+indent_guide = "#d8d8d466"
+indent_guide_active = "#d9041388"
+bracket_match_bg = "#d904133d"
+search_match_bg = "#d9041338"
+search_active_bg = "#8a5a0066"
+diag_error_bg = "#c81e1e28"
+diag_warn_bg = "#8a5a0024"
+diff_added = "#0b6e2f"
+diff_modified = "#0b4fd9"
+diff_removed = "#c81e1e"
+overview_thumb = "#8a8a8664"
+overview_caret = "#d90413d8"
+
+[autocomplete]
+menu_bg = "#f4f4f2"
+selected_bg = "#f3d9db"
+primary_text = "#141414"
+secondary_text = "#5a5a58"
+selected_text = "#141414"
+kind_keyword = "#d90413"
+kind_local = "#141414"
+kind_function = "#0b4fd9"
+kind_method = "#0b4fd9"
+kind_property = "#3f3f46"
+kind_event = "#b45309"
+kind_service = "#0b6e2f"
+kind_class = "#b45309"
+kind_enum = "#0b6e2f"
+kind_enum_item = "#0b6e2f"
+kind_instance = "#141414"
+kind_global = "#7c3aed"
+kind_field = "#3f3f46"
+kind_type = "#b45309"
+kind_plugin = "#7c3aed"
+kind_snippet = "#0b6e2f"

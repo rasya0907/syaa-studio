@@ -1,0 +1,12 @@
+schema = 1
+id = "syaahub.dark-neon"
+name = "Dark Neon"
+version = "1.0.0"
+author = "Syaa Hub"
+description = "Hitam pekat dengan neon cyan dan magenta."
+min_rustudio = "0.11.0"
+platforms = ["desktop", "web"]
+
+[contributes]
+ui_themes = ["themes/syaa-dark-neon-ui.toml"]
+script_themes = ["themes/syaa-dark-neon-script.toml"]
