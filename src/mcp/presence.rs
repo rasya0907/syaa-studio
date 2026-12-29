@@ -29,7 +29,11 @@ pub struct AiCursor {
     pub label: String,
     pub tool: String,
     pub last: Instant,
-    click_at: Option<Instant>,
+    /// Last click: when, and the exact point clicked (ripple centre =
+    /// arrow tip = the coordinate the action really used).
+    click_at: Option<(Instant, Pos2)>,
+    /// Scheduled clicks (send_input steps with `at` offsets), in order.
+    pending_clicks: VecDeque<(Instant, Pos2)>,
     trail: VecDeque<Pos2>,
 }
 
@@ -156,6 +160,7 @@ impl Presence {
             tool: String::new(),
             last: Instant::now(),
             click_at: None,
+            pending_clicks: VecDeque::new(),
             trail: VecDeque::new(),
         });
         self.cursors.last_mut().unwrap()
@@ -169,8 +174,24 @@ impl Presence {
         c.label = label;
         c.last = Instant::now();
         if click {
-            c.click_at = Some(Instant::now());
+            c.click_at = Some((Instant::now(), target));
         }
+    }
+
+    /// Queues scheduled clicks at their exact points/times (send_input):
+    /// the cursor targets each in turn and ripples only when it lands.
+    pub fn note_clicks(&mut self, client: &str, tool: &str, label: String, clicks: Vec<(f32, Pos2)>) {
+        let Some(&(_, first)) = clicks.first() else { return };
+        let c = self.cursor_mut(client, first);
+        c.tool = tool.to_string();
+        c.label = label;
+        c.last = Instant::now();
+        c.target = first;
+        let now = Instant::now();
+        c.pending_clicks = clicks
+            .into_iter()
+            .map(|(at, pos)| (now + Duration::from_secs_f32(at.max(0.0)), pos))
+            .collect();
     }
 
     pub fn follow_to(&mut self, world: glam::Vec3) {
@@ -246,7 +267,7 @@ impl crate::app::Editor {
                 {
                     let centre = (lo + hi) * 0.5;
                     if let Some(p2) = self.game.cam.project(vp, centre) {
-                        target = p2.clamp(vp.min + Vec2::splat(24.0), vp.max - Vec2::splat(24.0));
+                        target = p2.clamp(screen.min, screen.max);
                     }
                     if self.mcp.settings.follow_ai {
                         self.mcp.presence.follow_to(centre);
@@ -258,6 +279,15 @@ impl crate::app::Editor {
         match tool {
             "send_input" => {
                 label = "send_input".into();
+                // Exact click points, mirroring HarnessInput::inject:
+                // p = vp.min + (x, y) * view_scale, or the held pointer
+                // when the game locks the mouse to the centre.
+                let view_scale = self.game.device.as_ref().map_or(1.0, |v| v.k);
+                let held = self
+                    .game
+                    .lock_center_held()
+                    .then(|| ctx.input(|i| i.pointer.latest_pos()).unwrap_or_else(|| vp.center()));
+                let mut clicks: Vec<(f32, Pos2)> = Vec::new();
                 if let Some(steps) = a.get("steps").and_then(|s| s.as_array()) {
                     for st in steps {
                         if let Some(xy) = st.get("click").and_then(|c| c.as_array()) {
@@ -266,8 +296,13 @@ impl crate::app::Editor {
                                 .filter_map(|x| x.as_f64().map(|f| f as f32))
                                 .collect();
                             if let [x, y] = v[..] {
-                                target = vp.min + Vec2::new(x, y);
-                                click = true;
+                                let at = st
+                                    .get("at")
+                                    .and_then(|t| t.as_f64())
+                                    .unwrap_or(0.0)
+                                    .max(0.0) as f32;
+                                let pos = held.unwrap_or(vp.min + Vec2::new(x, y) * view_scale);
+                                clicks.push((at, pos));
                                 label = "klik".into();
                             }
                         } else if let Some(k) = st.get("key").and_then(|k| k.as_str()) {
@@ -277,10 +312,25 @@ impl crate::app::Editor {
                         }
                     }
                 }
+                if !clicks.is_empty() {
+                    self.mcp
+                        .presence
+                        .note_clicks(&job.client, tool, label, clicks);
+                    ctx.request_repaint();
+                    return;
+                }
             }
             "ui_action" => {
-                target = Pos2::new(screen.center().x, screen.min.y + 64.0);
-                click = true;
+                // Dispatched directly, no pointer click: point at the
+                // action's real button rect when registered, else the
+                // ribbon strip; no invented click ripple either way.
+                let action = arg("action").unwrap_or("");
+                target = [action.to_string(), format!("home.{action}"), format!("model.{action}"), format!("test.{action}")]
+                    .iter()
+                    .find_map(|k| self.ui_rects.get(k.as_str()).copied())
+                    .map(|r| r.center())
+                    .or_else(|| self.hud.ribbon_rect.map(|r| r.center()))
+                    .unwrap_or(Pos2::new(screen.center().x, screen.min.y + 64.0));
                 label = format!("ui_action · {}", arg("action").unwrap_or(""));
             }
             "set_camera" | "frame_shot" | "shot_path" => {
@@ -292,8 +342,13 @@ impl crate::app::Editor {
                 label = tool.to_string();
             }
             "play" | "stop" => {
-                target = Pos2::new(screen.center().x - 120.0, screen.min.y + 64.0);
-                click = true;
+                target = self
+                    .ui_rects
+                    .get(if tool == "play" { "test.play" } else { "test.pause" })
+                    .copied()
+                    .map(|r| r.center())
+                    .or_else(|| self.hud.ribbon_rect.map(|r| r.center()))
+                    .unwrap_or(Pos2::new(screen.center().x - 120.0, screen.min.y + 64.0));
                 label = tool.to_string();
             }
             "run_luau" => {
@@ -414,18 +469,46 @@ impl crate::app::Editor {
             } else {
                 (1.0 - (age - 6.0) / 14.0).clamp(0.18, 1.0)
             };
+            // Scheduled clicks land at their exact point and time.
+            while c
+                .pending_clicks
+                .front()
+                .is_some_and(|(at, _)| Instant::now() >= *at)
+            {
+                let (_, pos) = c.pending_clicks.pop_front().unwrap();
+                c.target = pos;
+                c.click_at = Some((Instant::now(), pos));
+                c.last = Instant::now();
+            }
+            if let Some(&(_, next)) = c.pending_clicks.front() {
+                c.target = next;
+            }
+            let clicking = c
+                .click_at
+                .is_some_and(|(at, _)| at.elapsed().as_secs_f32() < 0.55)
+                || !c.pending_clicks.is_empty();
             let pos = match c.pos {
                 None => {
-                    // Spawn near the target, offset, so the glide is visible.
-                    let start = (c.target + Vec2::new(-90.0, 70.0))
-                        .clamp(screen.min + Vec2::splat(8.0), screen.max - Vec2::splat(8.0));
+                    // Spawn offset so the glide is visible, except for a
+                    // click: the tip must be on the point it clicks.
+                    let start = if clicking {
+                        c.target
+                    } else {
+                        (c.target + Vec2::new(-90.0, 70.0))
+                            .clamp(screen.min + Vec2::splat(8.0), screen.max - Vec2::splat(8.0))
+                    };
                     c.pos = Some(start);
                     start
                 }
                 Some(p) => {
-                    // Spring-ish glide, never a teleport.
-                    let k = 1.0 - (-dt * 9.0).exp();
-                    let next = p + (c.target - p) * k;
+                    // Glide; much faster toward a click so the tip is
+                    // there when it lands, snapping the last point.
+                    let rate = if clicking { 22.0 } else { 9.0 };
+                    let k = 1.0 - (-dt * rate).exp();
+                    let mut next = p + (c.target - p) * k;
+                    if next.distance(c.target) < 1.2 {
+                        next = c.target;
+                    }
                     c.pos = Some(next);
                     next
                 }
@@ -447,12 +530,12 @@ impl crate::app::Editor {
                 painter.circle_filled(*t, 1.5 * f, col(0.18 * f));
             }
             // Click ripple.
-            if let Some(at) = c.click_at {
+            if let Some((at, click_pos)) = c.click_at {
                 let t = at.elapsed().as_secs_f32();
                 if t < 0.55 {
-                    let rad = 4.0 + t * 30.0;
+                    let rad = 3.0 + t * 24.0;
                     painter.circle_stroke(
-                        pos,
+                        click_pos,
                         rad,
                         Stroke::new(1.5, col((1.0 - t / 0.55) * 0.8)),
                     );
@@ -470,11 +553,12 @@ impl crate::app::Editor {
                     Vec2::new(14.5, 13.4),
                 ]
                 .iter()
-                .map(|v| pos + *v * s)
+                .map(|v| pos + *v * s * 0.72)
                 .collect()
             };
-            // Slim macOS arrow (~19pt tall): soft shadow, thin white
-            // outline pass, coloured fill pass (v13.1, was too big).
+            // Slim macOS arrow (~15pt tall, v15.4 smaller again):
+            // soft shadow, thin white outline, coloured fill. Tip is
+            // exactly `pos`; the label never shifts it.
             let shadow: Vec<Pos2> = arrow(0.88).iter().map(|q| *q + Vec2::new(0.8, 1.2)).collect();
             painter.add(egui::Shape::convex_polygon(
                 shadow,
@@ -500,23 +584,23 @@ impl crate::app::Editor {
             };
             let galley = painter.layout_no_wrap(
                 text,
-                FontId::proportional(10.5),
+                FontId::proportional(9.5),
                 Color32::WHITE,
             );
-            let pad = Vec2::new(6.0, 2.5);
+            let pad = Vec2::new(5.0, 2.0);
             let (brand, _mono, _bc, _bc2) = brand_for(&c.name);
             let mini = avatar_texture(ctx, &brand);
-            let mini_w = if mini.is_some() { 17.0 } else { 0.0 };
-            let mut pill_min = pos + Vec2::new(13.0, 11.0);
-            let pill_size = Vec2::new(galley.size().x + pad.x * 2.0 + mini_w, (galley.size().y + pad.y * 2.0).max(19.0));
+            let mini_w = if mini.is_some() { 14.0 } else { 0.0 };
+            let mut pill_min = pos + Vec2::new(10.0, 9.0);
+            let pill_size = Vec2::new(galley.size().x + pad.x * 2.0 + mini_w, (galley.size().y + pad.y * 2.0).max(16.0));
             pill_min.x = pill_min.x.min(screen.max.x - pill_size.x - 6.0);
             pill_min.y = pill_min.y.min(screen.max.y - pill_size.y - 6.0);
             let pill = Rect::from_min_size(pill_min.max(screen.min + Vec2::splat(4.0)), pill_size);
-            painter.rect_filled(pill, CornerRadius::same(9), col(0.92));
+            painter.rect_filled(pill, CornerRadius::same(8), col(0.92));
             if let Some(tex) = &mini {
-                let c0 = pill.min + Vec2::new(10.5, pill.height() * 0.5);
-                painter.circle_filled(c0, 7.5, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
-                painter.image(tex.id(), Rect::from_center_size(c0, Vec2::splat(15.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+                let c0 = pill.min + Vec2::new(8.5, pill.height() * 0.5);
+                painter.circle_filled(c0, 6.0, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+                painter.image(tex.id(), Rect::from_center_size(c0, Vec2::splat(12.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             }
             painter.galley(
                 pill.min + pad + Vec2::new(mini_w, (pill.height() - galley.size().y) * 0.5 - pad.y),
@@ -813,18 +897,33 @@ impl crate::app::Editor {
         let rgba = |c: [u8; 3], a: f32| {
             Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha * a) as u8)
         };
-        let cx = screen.center().x;
-        // Hug the ribbon's bottom edge (+6) so the orb sits as high as
-        // possible without covering it; fixed offset only as fallback
-        // before the ribbon has laid out.
-        let top = self
-            .hud
-            .ribbon_rect
-            .map(|r| r.max.y + 6.0)
-            .unwrap_or(screen.min.y + 64.0)
-            .max(screen.min.y + 8.0);
-        let h = 48.0 * scale;
-        let cy = top + h * 0.5;
+        // Sit IN the Home/Model tab row (syaa: "pas di jejeran home
+        // model, tinggi nya segitu pas"): centre aligned with the tab
+        // row's centre and never taller than that row. Tab rects are
+        // recorded in ui_rects by paint_ribbon_tabs_studio. Fallback
+        // (no tabs laid out yet): hug the ribbon strip's bottom edge.
+        let tab_row = ["tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins"]
+            .iter()
+            .filter_map(|k| self.ui_rects.get(*k).copied())
+            .filter(|r| r.width() > 1.0 && r.height() > 1.0 && r.min.x.is_finite() && r.min.y.is_finite())
+            .reduce(|a, b| a.union(b));
+        let (h, cy) = match tab_row {
+            Some(row) => ((48.0 * scale).min(row.height()), row.center().y),
+            None => {
+                let top = self
+                    .hud
+                    .ribbon_rect
+                    .map(|r| r.max.y + 6.0)
+                    .unwrap_or(screen.min.y + 64.0)
+                    .max(screen.min.y + 8.0);
+                let h = 48.0 * scale;
+                (h, top + h * 0.5)
+            }
+        };
+        // Horizontal centre; nudged into a free gap of the tab row
+        // below once the pill width is known, so it never covers the
+        // Home/Model tabs or the row's side controls.
+        let mut cx = screen.center().x;
 
         // Status text + crossfade bookkeeping.
         let (brand, status) = rows
@@ -847,7 +946,7 @@ impl crate::app::Editor {
         let max_w = (screen.width() - 24.0).clamp(160.0, 380.0);
         // Orb width = height; pill fits avatar + text + padding.
         let target_w = if expanded {
-            (galley.size().x + 78.0).clamp(150.0, max_w)
+            (galley.size().x + h + 30.0).clamp(h + 96.0, max_w)
         } else {
             h
         };
@@ -861,7 +960,57 @@ impl crate::app::Editor {
             p.island_w = h * 0.6;
         }
         spring(&mut p.island_w, &mut p.island_w_vel, target_w, 13.0);
-        let w = p.island_w.clamp(h * 0.6, max_w);
+        let mut w = p.island_w.clamp(h * 0.6, max_w);
+        if let Some(row) = tab_row {
+            // Free gaps in the tab row: screen margins minus the tabs
+            // and any side controls sharing the row. Prefer the gap
+            // nearest screen centre that fits the pill; if none fits,
+            // shrink into the widest gap instead of covering a tab.
+            let mut occupied: Vec<(f32, f32)> = [
+                "tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins",
+                "ribbon.overflow", "account", "collab.button", "mcp.button",
+                "assistant.button", "filesync.button", "test.play", "test.pause",
+                "test.stop", "test.type",
+            ]
+            .iter()
+            .filter_map(|k| self.ui_rects.get(*k).copied())
+            .filter(|r| {
+                r.width() > 1.0
+                    && r.height() > 1.0
+                    && (r.center().y - row.center().y).abs() <= row.height()
+            })
+            .map(|r| (r.min.x - 6.0, r.max.x + 6.0))
+            .collect();
+            occupied.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            let mut gaps: Vec<(f32, f32)> = Vec::new();
+            let mut cursor = screen.min.x + 8.0;
+            for (a, b) in occupied {
+                if a > cursor {
+                    gaps.push((cursor, a));
+                }
+                cursor = cursor.max(b);
+            }
+            if cursor < screen.max.x - 8.0 {
+                gaps.push((cursor, screen.max.x - 8.0));
+            }
+            let centre = screen.center().x;
+            if let Some(&(a, b)) = gaps
+                .iter()
+                .filter(|(a, b)| b - a >= w)
+                .min_by(|g1, g2| {
+                    let d = |g: &(f32, f32)| ((g.0 + g.1) * 0.5 - centre).abs();
+                    d(g1).partial_cmp(&d(g2)).unwrap_or(std::cmp::Ordering::Equal)
+                })
+            {
+                cx = centre.clamp(a + w * 0.5, b - w * 0.5);
+            } else if let Some(&(a, b)) = gaps
+                .iter()
+                .max_by(|g1, g2| (g1.1 - g1.0).partial_cmp(&(g2.1 - g2.0)).unwrap_or(std::cmp::Ordering::Equal))
+            {
+                w = w.min((b - a).max(h));
+                cx = (a + b) * 0.5;
+            }
+        }
         let text_t = p.island_text_t;
         let prev_text = p.island_prev_text.clone();
         // Text only once the pill is wide enough (Siri reveal).
@@ -871,7 +1020,9 @@ impl crate::app::Editor {
 
         // Glass body: shadow, theme glass, aurora wash, soft stroke.
         // Layered soft shadow: several faint rounded rects, no hard edge.
+        let shadow_scale = (h / 48.0).min(1.0);
         for (dy, a) in [(7.0, 22.0), (5.0, 30.0), (3.0, 38.0)] {
+            let dy = dy * shadow_scale;
             painter.rect_filled(pill.translate(Vec2::new(0.0, dy)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (a * alpha) as u8));
         }
         let bg = rustudio_engine::theme::bg();
@@ -884,6 +1035,7 @@ impl crate::app::Editor {
             let fx = 0.5 + 0.40 * (time * 0.30 + i as f32 * 2.4).sin();
             let gx = pill.min.x + pill.width() * fx;
             for (inset, a) in [(10.0, 0.05), (6.0, 0.07), (3.0, 0.09)] {
+                if inset >= h * 0.5 - 2.0 { continue; }
                 let band = Rect::from_min_max(
                     Pos2::new((gx - h * 0.9).max(pill.min.x + inset), pill.min.y + inset),
                     Pos2::new((gx + h * 0.9).min(pill.max.x - inset), pill.max.y - inset),
@@ -914,14 +1066,14 @@ impl crate::app::Editor {
                 pos.x.clamp(pill.min.x + 3.0, pill.max.x - 3.0),
                 pos.y.clamp(pill.min.y + 3.0, pill.max.y - 3.0),
             );
-            painter.circle_filled(pos, 8.0 * scale, rgba(c, 0.14));
-            painter.circle_filled(pos, 4.0 * scale, rgba(c, 0.22));
+            painter.circle_filled(pos, (8.0 * scale).min(h * 0.34), rgba(c, 0.14));
+            painter.circle_filled(pos, (4.0 * scale).min(h * 0.17), rgba(c, 0.22));
         }
         let pulse = 0.55 + 0.45 * (time * 2.2).sin();
         painter.rect_stroke(pill, radius, Stroke::new(1.2, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
 
         // Lead avatar: round, left inside the pill (centred as orb).
-        let av_r = 20.5 * scale;
+        let av_r = (h * 0.5 - 3.0).max(6.0);
         let av_c = Pos2::new(pill.min.x + h * 0.5, cy);
         if let Some((brand0, mono, col, col2, _st, age)) = rows.first() {
             painter.circle_stroke(av_c, av_r + 2.0 + pulse * 1.4, Stroke::new(1.8, rgba(*col, 0.50 * pulse)));
@@ -937,8 +1089,8 @@ impl crate::app::Editor {
             }
             let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
             let dot = av_c + Vec2::new(av_r * 0.72, av_r * 0.72);
-            painter.circle_filled(dot, 5.0 * scale, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
-            painter.circle_filled(dot, 3.8 * scale, rgba([52, 199, 89], dot_a));
+            painter.circle_filled(dot, (5.0 * scale).min(h * 0.21), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            painter.circle_filled(dot, (3.8 * scale).min(h * 0.16), rgba([52, 199, 89], dot_a));
         }
 
         // Status text: crossfade old -> new, slide-in with reveal.
@@ -964,7 +1116,7 @@ impl crate::app::Editor {
         for (i, (brand_i, mono, col, col2, _st, _age)) in rows.iter().enumerate().skip(1) {
             let side = if i % 2 == 1 { 1.0 } else { -1.0 };
             let step = ((i + 1) / 2) as f32;
-            let r = 15.0 * scale;
+            let r = (15.0 * scale).min(h * 0.5 - 2.0).max(5.0);
             let centre = Pos2::new(cx + side * (w * 0.5 + 8.0 + r + (step - 1.0) * 38.0 * scale), cy);
             painter.circle_stroke(centre, r + 2.0, Stroke::new(1.6, rgba(*col, 0.45 * pulse)));
             painter.circle_filled(centre, r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
@@ -1266,7 +1418,7 @@ impl crate::app::Editor {
             .find(|c| c.name == client)
         {
             if let Some(pos) = caret {
-                c.target = pos + Vec2::new(6.0, 8.0);
+                c.target = pos;
             }
             c.label = label;
             c.last = Instant::now();
