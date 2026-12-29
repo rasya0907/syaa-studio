@@ -744,7 +744,7 @@ impl Mcp {
     /// Retries listening after an error (the panel's button, a port change).
     /// v14.1: probe whether this account already has a stable MCP address
     /// (no slug/token leak). Drives which form the panel shows.
-    pub fn account_probe(&mut self, user_id: u64) {
+    pub fn account_probe(&mut self, user_id: u64, username: String) {
         if user_id == 0 || self.account_rx.is_some() {
             return;
         }
@@ -753,7 +753,7 @@ impl Mcp {
         let (tx, rx) = std::sync::mpsc::channel();
         self.account_rx = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(account_registry::probe(user_id));
+            let _ = tx.send(account_registry::probe(user_id, &username));
         });
     }
 
@@ -836,6 +836,13 @@ impl Mcp {
                 self.account_status = Some(if created { "claimed".into() } else { "adopted".into() });
                 self.save_settings();
                 self.retry();
+                true
+            }
+            account_registry::AccountResult::AutoFailed { error, .. } => {
+                // Never silent: show why, keep the manual code form as fallback.
+                self.account_needs_proof = true;
+                self.account_needs_code_set = false;
+                self.account_status = Some(format!("error:auto-reclaim gagal ({error})"));
                 true
             }
             account_registry::AccountResult::ProofRequired { .. } => {

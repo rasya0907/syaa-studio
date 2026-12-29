@@ -25,8 +25,10 @@ pub enum AccountResult {
     },
     /// No account yet: the person must set their Kode MCP first.
     NeedsCodeSet { user_id: u64 },
-    /// Account already claimed; the person must enter their Kode MCP.
+    /// Account already claimed; manual Kode MCP fallback (auto failed).
     ProofRequired { user_id: u64 },
+    /// Auto-reclaim failed; show the error + manual fallback form.
+    AutoFailed { user_id: u64, error: String },
     Error(String),
 }
 
@@ -94,16 +96,39 @@ fn err(status: u16, v: &J) -> AccountResult {
     ))
 }
 
-/// Probe only: does this account already have a stable MCP address?
-/// Leaks neither slug nor token.
-pub fn probe(user_id: u64) -> AccountResult {
+/// v16 auto flow (syaa: login = address appears, no re-setup): probe, and
+/// when the account already has a stable address, reclaim it automatically
+/// (slug + rotated token; the Kode MCP is unchanged and never sent by the
+/// server, AI connect still requires it). Manual code entry is only the
+/// fallback when this fails.
+pub fn probe(user_id: u64, username: &str) -> AccountResult {
     match post("/__mcp_account/status", &json!({ "user_id": user_id.to_string() })) {
         Ok((200, v)) if v["status"].as_str() == Some("exists") => {
-            AccountResult::ProofRequired { user_id }
+            reclaim_auto(user_id, username)
         }
         Ok((200, _)) => AccountResult::NeedsCodeSet { user_id },
         Ok((status, v)) => err(status, &v),
         Err(e) => AccountResult::Error(e),
+    }
+}
+
+/// Auto-reclaim after reinstall/login: no typing. Token rotates; the old
+/// token and paired OAuth clients die, the Kode MCP stays the same.
+pub fn reclaim_auto(user_id: u64, username: &str) -> AccountResult {
+    match post(
+        "/__mcp_account/reclaim_auto",
+        &json!({ "user_id": user_id.to_string(), "username": username }),
+    ) {
+        Ok((200, v)) => adopt(user_id, &v, None),
+        Ok((404, _)) => AccountResult::NeedsCodeSet { user_id },
+        Ok((status, v)) => AccountResult::AutoFailed {
+            user_id,
+            error: format!(
+                "relay HTTP {status}: {}",
+                v["error"].as_str().unwrap_or("unknown")
+            ),
+        },
+        Err(e) => AccountResult::AutoFailed { user_id, error: e },
     }
 }
 

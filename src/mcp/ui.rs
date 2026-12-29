@@ -947,7 +947,7 @@ impl Editor {
                 && self.mcp.account_rx.is_none() && !self.mcp.account_needs_proof
                 && !self.mcp.account_needs_code_set
             {
-                self.mcp.account_probe(signed_id);
+                self.mcp.account_probe(signed_id, username.clone());
             }
             section_heading(ui, if id_lang() { "Alamat MCP Tetap per Akun" } else { "Stable MCP Address per Account" });
             ui.add_space(8.0);
@@ -975,7 +975,7 @@ impl Editor {
                     let show_key = egui::Id::new("mcp_show_code");
                     let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
                     let display = if code.is_empty() {
-                        if id_lang() { "(belum tersimpan di instal ini)".to_string() } else { "(not stored on this install)".to_string() }
+                        if id_lang() { "(tetap kode buatanmu, tidak disimpan server)".to_string() } else { "(your own code, never stored on the server)".to_string() }
                     } else if shown {
                         code.clone()
                     } else {
@@ -1087,9 +1087,9 @@ impl Editor {
                 });
             } else if self.mcp.account_needs_code_set {
                 info_banner(ui, if id_lang() {
-                    "Buat Kode MCP kamu sendiri (seperti password, min 8 karakter) atau tekan Acak. Kode ini jembatannya: AI menyambung pakai URL + Kode MCP + Token, dan setelah instal ulang kamu masukkan kode yang sama untuk mengambil alamat ini lagi. Lupa kode = tidak bisa ambil kembali, jadi simpan baik-baik."
+                    "Buat Kode MCP kamu sendiri (seperti password, min 8 karakter) atau tekan Acak. Kode ini jembatannya: AI menyambung pakai URL + Kode MCP + Token, setelah instal ulang alamat ini muncul otomatis begitu login. Simpan kodenya baik-baik, AI tetap membutuhkannya untuk menyambung."
                 } else {
-                    "Set your own Kode MCP (like a password, min 8 characters) or tap Random. This code is the bridge: AI connects with URL + Kode MCP + Token, and after a reinstall you enter the same code to reclaim this address. Forget it and it cannot be reclaimed, so keep it safe."
+                    "Set your own Kode MCP (like a password, min 8 characters) or tap Random. This code is the bridge: AI connects with URL + Kode MCP + Token, after a reinstall this address reappears automatically on login. Keep the code safe; AI still needs it to connect."
                 });
                 ui.add_space(8.0);
                 let code_id = egui::Id::new("mcp_set_code_input");
@@ -1134,10 +1134,16 @@ impl Editor {
                 });
             } else if self.mcp.account_needs_proof {
                 warning_banner(ui, if id_lang() {
-                    "Akun ini sudah punya alamat MCP tetap di server. Masukkan Kode MCP yang kamu buat untuk mengambilnya kembali. Tanpa kode itu alamat tidak bisa diambil orang lain, termasuk yang tahu username kamu."
+                    "Pengambilan otomatis gagal (lihat pesan error di bawah). Cadangan manual: masukkan Kode MCP yang kamu buat, lalu tekan Ambil Kembali."
                 } else {
-                    "This account already has a stable MCP address on the server. Enter the Kode MCP you set to reclaim it. Without that code nobody can take it, even knowing your username."
+                    "Automatic fetch failed (see the error below). Manual fallback: enter the Kode MCP you set, then tap Reclaim."
                 });
+                ui.add_space(6.0);
+                if secondary_small_btn(ui, if id_lang() { "Coba Otomatis Lagi" } else { "Retry Automatic" }, touch_sized).clicked() {
+                    self.mcp.account_needs_proof = false;
+                    self.mcp.account_status = None;
+                    self.mcp.account_probe(signed_id, username.clone());
+                }
                 ui.add_space(8.0);
                 let code_id = egui::Id::new("mcp_reclaim_code_input");
                 let show_id = egui::Id::new("mcp_reclaim_code_show");
@@ -1160,11 +1166,11 @@ impl Editor {
                 });
                 ui.ctx().data_mut(|d| d.insert_temp(code_id, code));
             } else if self.mcp.account_rx.is_some() {
-                info_banner(ui, if id_lang() { "Menghubungi server alamat MCP tetap…" } else { "Contacting the stable MCP address server…" });
+                info_banner(ui, if id_lang() { "Mengambil alamat MCP tetap akunmu otomatis…" } else { "Fetching your account's stable MCP address automatically…" });
             } else {
                 if secondary_small_btn(ui, if id_lang() { "Cek Alamat Tetap" } else { "Check Stable Address" }, touch_sized).clicked() {
                     self.mcp.account_attempted_for = 0;
-                    self.mcp.account_probe(signed_id);
+                    self.mcp.account_probe(signed_id, username.clone());
                 }
             }
             if let Some(status) = self.mcp.account_status.clone() {
