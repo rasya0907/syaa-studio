@@ -1804,9 +1804,66 @@ fn glass_border() -> Stroke {
 fn glass_frame(margin: Margin, rounding: u8, opacity: f32) -> Frame {
     Frame::new()
         .fill(glass_bg_alpha(opacity))
-        .stroke(glass_border())
-        .corner_radius(CornerRadius::same(rounding))
+        .stroke(brand_border())
+        .corner_radius(CornerRadius::same(rounding.saturating_add(4)))
         .inner_margin(margin)
+}
+
+/// Accent-tinted panel border: the Syaa Hub royal-blue edge that separates
+/// Syaa Studio chrome from upstream's neutral glass.
+fn brand_border() -> Stroke {
+    let a = theme::accent();
+    Stroke::new(1.0, Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 110))
+}
+
+/// Syaa Studio brand surface (same language as the v4 start page): deep
+/// royal-blue base derived from the active theme accent, a soft top sheen,
+/// and the orbit-ring motif from the Syaa Studio mark. Static paint only,
+/// no per-frame blur, so it stays cheap on phones.
+pub(super) fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, pressed: bool) {
+    let cr = CornerRadius::same(radius);
+    let deep = theme::accent().gamma_multiply(if pressed { 0.5 } else { 0.62 });
+    p.rect_filled(r, cr, deep);
+    let clip = p.with_clip_rect(r);
+    let sheen = Rect::from_min_max(
+        Pos2::new(r.min.x - r.height() * 0.6, r.min.y),
+        Pos2::new(r.min.x + r.width() * 0.55, r.min.y + r.height() * 0.62),
+    );
+    clip.rect_filled(sheen, CornerRadius::same(radius), Color32::from_white_alpha(26));
+    let sheen2 = Rect::from_min_max(
+        Pos2::new(r.min.x + r.width() * 0.35, r.min.y),
+        Pos2::new(r.max.x, r.min.y + r.height() * 0.34),
+    );
+    clip.rect_filled(sheen2, CornerRadius::same(radius), Color32::from_white_alpha(14));
+    let orbit_c = Pos2::new(r.max.x - r.height() * 0.42, r.center().y);
+    for (rad, alpha) in [(0.34_f32, 70_u8), (0.52, 42), (0.72, 24)] {
+        clip.circle_stroke(
+            orbit_c,
+            r.height() * rad,
+            Stroke::new(1.4, Color32::from_white_alpha(alpha)),
+        );
+    }
+    clip.circle_filled(
+        Pos2::new(orbit_c.x + r.height() * 0.52, orbit_c.y - r.height() * 0.18),
+        2.6,
+        Color32::from_white_alpha(200),
+    );
+    p.rect_stroke(
+        r,
+        cr,
+        Stroke::new(1.0, theme::accent().gamma_multiply(0.85)),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Soft drop shadow under a panel card (single offset rounded rect, no blur).
+fn paint_card_shadow(p: &egui::Painter, r: Rect, radius: u8) {
+    let shadow = r.translate(Vec2::new(0.0, 3.0));
+    p.rect_filled(
+        shadow,
+        CornerRadius::same(radius),
+        Color32::from_black_alpha(if mobile_is_dark() { 90 } else { 36 }),
+    );
 }
 
 const TOOL_SETTINGS_ITEM_COUNT: usize = 8;
@@ -2033,14 +2090,14 @@ fn icon_pill(
     tip: &str,
 ) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let bg = if active {
-        theme::accent()
-    } else if resp.hovered() {
-        glass_ink(24)
+    let bg = theme::accent().gamma_multiply(0.62);
+    if active {
+        paint_brand_surface(ui.painter(), r, 11, resp.is_pointer_button_down_on());
+    } else if resp.hovered() || resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(r, 11.0, glass_ink(26));
     } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(r, 8.0, bg);
+        ui.painter().rect_filled(r, 11.0, glass_ink(12));
+    }
     let col = if active { theme::text_on(bg) } else { tint };
     rustudio_engine::ti::paint(ui.painter(), r.shrink(size * 0.24), icon, col);
     if ui.input(|i| i.has_touch_screen()) {
@@ -2061,14 +2118,14 @@ fn icon_labeled_pill(
     tip: &str,
 ) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let bg = if active {
-        theme::accent()
-    } else if resp.hovered() {
-        glass_ink(24)
+    let bg = theme::accent().gamma_multiply(0.62);
+    if active {
+        paint_brand_surface(ui.painter(), r, 13, resp.is_pointer_button_down_on());
+    } else if resp.hovered() || resp.is_pointer_button_down_on() {
+        ui.painter().rect_filled(r, 13.0, glass_ink(26));
     } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect_filled(r, 8.0, bg);
+        ui.painter().rect_filled(r, 13.0, glass_ink(12));
+    }
     let col = if active { theme::text_on(bg) } else { tint };
     let icon_sz = (height * 0.44).clamp(13.0, 20.0);
     let icon_r = Rect::from_center_size(
@@ -2106,27 +2163,17 @@ fn portrait_dock_tab(
     tip: &str,
 ) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let bg = if active {
-        theme::accent()
-    } else if resp.is_pointer_button_down_on() {
-        glass_ink(32)
-    } else if resp.hovered() {
-        glass_ink(20)
-    } else {
-        Color32::TRANSPARENT
-    };
-    let rounding = 9.0;
+    let bg = theme::accent().gamma_multiply(0.62);
+    let rounding = 13.0;
     let p = ui.painter();
-    if bg != Color32::TRANSPARENT {
-        p.rect_filled(r, rounding, bg);
-    }
     if active {
-        p.rect_stroke(
-            r,
-            rounding,
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
-            egui::StrokeKind::Inside,
-        );
+        paint_brand_surface(p, r, 13, resp.is_pointer_button_down_on());
+    } else if resp.is_pointer_button_down_on() {
+        p.rect_filled(r, rounding, glass_ink(32));
+    } else if resp.hovered() {
+        p.rect_filled(r, rounding, glass_ink(22));
+    } else {
+        p.rect_filled(r, rounding, glass_ink(12));
     }
     let icon_col = if active { theme::text_on(bg) } else { tint.gamma_multiply(0.92) };
     let icon_sz = (height * 0.45).clamp(13.5, 17.5);
@@ -7425,8 +7472,8 @@ impl Editor {
                                         let play_btn = egui::Button::new(
                                             RichText::new("▶ Play").size(12.5 * pl.scale.clamp(0.85, 1.25)).color(theme::text_on(theme::accent())).strong(),
                                         )
-                                        .fill(theme::accent())
-                                        .corner_radius(12.0);
+                                        .fill(theme::accent().gamma_multiply(0.62))
+                                        .corner_radius(14.0);
                                         if ui.add_sized([play_w, play_h], play_btn).clicked() {
                                             pending_play = true;
                                         }
@@ -10713,14 +10760,17 @@ impl Editor {
                 ui.set_min_size(drawer_rect.size());
                 ui.set_max_size(drawer_rect.size());
                 let frame_pad: i8 = if compact_script_chrome { 4 } else { 8 };
+                if !is_fullscreen_sheet {
+                    paint_card_shadow(ui.painter(), sheet_rect, 20);
+                }
                 Frame::new()
                     .fill(if is_fullscreen_sheet {
                         glass_surface(255)
                     } else {
                         glass_surface(245)
                     })
-                    .stroke(glass_border())
-                    .corner_radius(CornerRadius::same(if compact_script_chrome { 10 } else { 14 }))
+                    .stroke(brand_border())
+                    .corner_radius(CornerRadius::same(if compact_script_chrome { 12 } else { 20 }))
                     .inner_margin(Margin::same(frame_pad))
                     .show(ui, |ui| {
                         let inner = drawer_rect.size() - Vec2::splat(f32::from(frame_pad) * 2.0);

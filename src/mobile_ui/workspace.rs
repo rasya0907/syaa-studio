@@ -1,6 +1,9 @@
 //! Session-only multi-panel layout. The ordinary drawer remains the entry point.
 //! Slot assignments are independent of the HUD preset and phone orientation.
-use super::{glass_border, glass_ink, glass_surface, icon_pill, Editor, MobileDrawer as Tool};
+use super::{
+    glass_border, glass_ink, glass_surface, icon_pill, paint_brand_surface, Editor,
+    MobileDrawer as Tool,
+};
 use egui::{pos2, vec2, Align2, Context, FontId, Id, Pos2, Rect, Sense, Ui, Vec2};
 use rustudio_engine::{theme, ti};
 
@@ -653,14 +656,15 @@ impl Editor {
                 .fonts_mut(|f| f.layout_no_wrap(title.to_owned(), font.clone(), theme::text()))
                 .size()
                 .x;
-            let (rect, _) = ui.allocate_exact_size(vec2(text_w + 6.0, 26.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(text_w + 22.0, 26.0), Sense::hover());
             if ui.is_rect_visible(rect) {
+                paint_brand_surface(ui.painter(), rect, 13, false);
                 ui.painter().text(
-                    rect.left_center() + vec2(3.0, 0.0),
+                    rect.left_center() + vec2(11.0, 0.0),
                     Align2::LEFT_CENTER,
                     title,
                     font,
-                    theme::text(),
+                    theme::text_on(theme::accent().gamma_multiply(0.62)),
                 );
             }
             return;
@@ -670,15 +674,12 @@ impl Editor {
             .fonts_mut(|f| f.layout_no_wrap(title.to_owned(), font.clone(), theme::text()))
             .size()
             .x;
-        let handle_w = (text_w + 26.0).min((ui.available_width() - 4.0).max(40.0));
+        let handle_w = (text_w + 34.0).min((ui.available_width() - 4.0).max(40.0));
         let (grip, drag) = ui.allocate_exact_size(vec2(handle_w, 26.0), Sense::drag());
         if ui.is_rect_visible(grip) {
             let p = ui.painter();
-            let icon_color = if drag.hovered() || drag.dragged() {
-                theme::text()
-            } else {
-                theme::text_dim()
-            };
+            paint_brand_surface(p, grip, 13, drag.is_pointer_button_down_on());
+            let icon_color = theme::text_on(theme::accent().gamma_multiply(0.62));
             ti::paint(
                 p,
                 Rect::from_center_size(grip.left_center() + vec2(8.0, 0.0), Vec2::splat(15.0)),
@@ -690,7 +691,7 @@ impl Editor {
                 Align2::LEFT_CENTER,
                 title,
                 font,
-                theme::text(),
+                theme::text_on(theme::accent().gamma_multiply(0.62)),
             );
         }
         let drag = drag.on_hover_text("Drag to dock or float");

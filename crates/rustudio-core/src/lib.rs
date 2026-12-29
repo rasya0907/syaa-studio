@@ -32,6 +32,7 @@ pub fn deterministic() -> bool {
 crate::isolate_tests!();
 
 pub mod beta;
+pub mod i18n;
 pub mod grass_stream;
 pub mod motion_trace;
 pub mod sim_clock;

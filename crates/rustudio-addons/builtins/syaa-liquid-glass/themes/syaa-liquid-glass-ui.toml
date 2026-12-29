@@ -35,10 +35,10 @@ device_chip_bg = "#ffffff"
 [metrics]
 corner_radius_window = 16
 corner_radius_widget = 12
-item_spacing = [6.0, 4.0]
-button_padding = [6.0, 2.0]
-tab_bar_height = 24.0
-dock_separator_width = 2.0
+item_spacing = [8.0, 6.0]
+button_padding = [8.0, 3.0]
+tab_bar_height = 26.0
+dock_separator_width = 1.0
 
 [chrome.surfaces.ribbon]
 horizontal = true
@@ -51,3 +51,11 @@ stops = [0.0, 1.0]
 
 [chrome.surfaces.card]
 colors = ["#ffffff"]
+
+[chrome.surfaces.menu]
+colors = ["#eef6ff", "#f4f9ff"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.selection]
+colors = ["#bcd9ff", "#0a6cff"]
+stops = [0.0, 1.0]

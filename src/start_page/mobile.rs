@@ -1120,7 +1120,7 @@ impl Editor {
                                 .frame(Frame::NONE)
                                 .font(FontId::proportional(14.0))
                                 .hint_text(
-                                    RichText::new("Search templates, places, files…")
+                                    RichText::new(rustudio_core::i18n::tr("search_hint"))
                                         .color(theme::text_dim()),
                                 )
                                 .desired_width(edit_w),
@@ -1152,13 +1152,13 @@ impl Editor {
     /// and soft edge fade if overflowing on ultra-compact viewports.
     fn mobile_section_tabs(&mut self, ui: &mut egui::Ui, compact: bool, has_groups: bool) {
         let mut tabs: Vec<(MobileTab, &'static str)> = vec![
-            (MobileTab::Recent, "Recent"),
+            (MobileTab::Recent, rustudio_core::i18n::tr("recent")),
             #[cfg(not(target_arch = "wasm32"))]
-            (MobileTab::Devices, "Devices"),
-            (MobileTab::Templates, "Templates"),
-            (MobileTab::Mine, "Mine"),
-            (MobileTab::Shared, "Shared"),
-            (MobileTab::Files, "Files"),
+            (MobileTab::Devices, rustudio_core::i18n::tr("devices")),
+            (MobileTab::Templates, rustudio_core::i18n::tr("templates")),
+            (MobileTab::Mine, rustudio_core::i18n::tr("mine")),
+            (MobileTab::Shared, rustudio_core::i18n::tr("shared")),
+            (MobileTab::Files, rustudio_core::i18n::tr("files")),
         ];
         if has_groups || self.start.mobile_tab == MobileTab::Groups {
             tabs.push((MobileTab::Groups, "Groups"));
@@ -1270,7 +1270,7 @@ impl Editor {
             } else {
                 let primary_w = ((w - gap) * 0.56).floor().max(140.0);
                 let sec_w = (w - gap - primary_w).floor().max(100.0);
-                if action_button(ui, Vec2::new(primary_w, h), "plus", "New Place", true).clicked() {
+                if action_button(ui, Vec2::new(primary_w, h), "plus", rustudio_core::i18n::tr("new_place"), true).clicked() {
                     todo.push(Do::Template(self.start.default_template()));
                 }
                 if action_button(ui, Vec2::new(sec_w, h), "file", "Open File", false).clicked() {
@@ -1293,7 +1293,7 @@ impl Editor {
         let primary_h = if compact_h { 36.0 } else { 40.0 };
         let sec_h = if compact_h { 32.0 } else { 36.0 };
         let row_h = if compact_h { 32.0 } else { 36.0 };
-        if action_button(ui, Vec2::new(w, primary_h), "plus", "New Place", true).clicked() {
+        if action_button(ui, Vec2::new(w, primary_h), "plus", rustudio_core::i18n::tr("new_place"), true).clicked() {
             todo.push(Do::Template(self.start.default_template()));
         }
         ui.add_space(if compact_h { 6.0 } else { 8.0 });
@@ -1329,13 +1329,13 @@ impl Editor {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let items = [
-                    (MobileTab::Recent, "clock", "Recent"),
+                    (MobileTab::Recent, "clock", rustudio_core::i18n::tr("recent")),
                     #[cfg(not(target_arch = "wasm32"))]
-                    (MobileTab::Devices, "devices", "Devices"),
-                    (MobileTab::Templates, "layout-grid", "Templates"),
+                    (MobileTab::Devices, "devices", rustudio_core::i18n::tr("devices")),
+                    (MobileTab::Templates, "layout-grid", rustudio_core::i18n::tr("templates")),
                     (MobileTab::Mine, "world", "My Experiences"),
-                    (MobileTab::Shared, "share", "Shared"),
-                    (MobileTab::Files, "folder", "Files"),
+                    (MobileTab::Shared, "share", rustudio_core::i18n::tr("shared")),
+                    (MobileTab::Files, "folder", rustudio_core::i18n::tr("files")),
                 ];
                 for (tab, icon, label) in items {
                     let selected = self.start.mobile_tab == tab;
@@ -1741,7 +1741,7 @@ impl Editor {
                             );
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if action_button(ui, Vec2::new(84.0, 34.0), "user", "Sign in", true).clicked() {
+                            if action_button(ui, Vec2::new(84.0, 34.0), "user", rustudio_core::i18n::tr("sign_in"), true).clicked() {
                                 todo.push(Do::Account);
                             }
                         });
@@ -1880,10 +1880,10 @@ impl Editor {
             empty_state_card(
                 ui,
                 "clock",
-                "No recent places yet",
+                rustudio_core::i18n::tr("no_recent"),
                 "Places you open from Roblox will appear here for one-tap access.",
                 |ui| {
-                    if action_button(ui, Vec2::new(172.0, 42.0), "layout-grid", "Browse Templates", true).clicked() {
+                    if action_button(ui, Vec2::new(172.0, 42.0), "layout-grid", rustudio_core::i18n::tr("browse_templates"), true).clicked() {
                         self.start.mobile_tab = MobileTab::Templates;
                     }
                 },
@@ -2053,7 +2053,7 @@ impl Editor {
                     self.mobile_loading_card(ui, title);
                 } else {
                     empty_state_card(ui, empty_icon, empty_title, empty_body, |ui| {
-                        if action_button(ui, Vec2::new(152.0, 42.0), "plus", "New Place", true).clicked() {
+                        if action_button(ui, Vec2::new(152.0, 42.0), "plus", rustudio_core::i18n::tr("new_place"), true).clicked() {
                             todo.push(Do::Template(self.start.default_template()));
                         }
                     });
@@ -2320,7 +2320,7 @@ impl Editor {
                     "No group experiences",
                     "Groups with experiences you can edit will appear here.",
                     |ui| {
-                        if action_button(ui, Vec2::new(168.0, 42.0), "layout-grid", "Browse Templates", true).clicked() {
+                        if action_button(ui, Vec2::new(168.0, 42.0), "layout-grid", rustudio_core::i18n::tr("browse_templates"), true).clicked() {
                             self.start.mobile_tab = MobileTab::Templates;
                         }
                     },

@@ -1408,8 +1408,9 @@ impl Dialog {
                     .open_memory(None)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                     .width(width)
-                    .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(0))
+                    .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
                     .show(|ui| {
+                        popup_fade(ui, id);
                         ui.set_width(width - 4.0);
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
                         egui::ScrollArea::vertical().max_height(19.0 * 12.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -1817,8 +1818,9 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(0))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
                         .show(|ui| {
+                            popup_fade(ui, id);
                             ui.set_width(width - 4.0);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             for (n, (v, s)) in items.iter().enumerate() {
@@ -1855,8 +1857,9 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(0))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
                         .show(|ui| {
+                            popup_fade(ui, id);
                             ui.set_width(width - 4.0);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             for (n, (_, s)) in items.iter().enumerate() {
@@ -1884,6 +1887,10 @@ impl Dialog {
                         if o.key == "rotation_lock" {
                             crate::android_bridge::set_orientation(rs::rotation_lock_mode());
                             rs::flush();
+                        }
+                        if o.key == "ui_language" {
+                            rs::flush();
+                            ui.ctx().request_repaint();
                         }
                     }
                 }
@@ -1919,8 +1926,9 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(0))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
                         .show(|ui| {
+                            popup_fade(ui, id);
                             ui.set_width(width - 4.0);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             for (tid, name, app) in &choices {
@@ -1991,8 +1999,9 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(0))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
                         .show(|ui| {
+                            popup_fade(ui, id);
                             ui.set_width(width - 4.0);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             for (cid, name) in &choices {
@@ -2084,7 +2093,7 @@ impl Dialog {
             ui.set_width((w - 32.0).max(160.0));
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
             ui.label(
-                egui::RichText::new("Pilih tema — tap langsung ganti & tersimpan:")
+                egui::RichText::new(rustudio_core::i18n::tr("choose_theme"))
                     .size(DESC_FONT)
                     .strong()
                     .color(c::text()),
@@ -2134,14 +2143,14 @@ impl Dialog {
                 }
             });
             ui.horizontal(|ui| {
-                if ui.small_button("Customize Theme…").clicked() {
+                if ui.small_button(rustudio_core::i18n::tr("customize_theme")).clicked() {
                     self.open_theme_customizer_requested = true;
                 }
-                if ui.small_button("Manage Addons…").clicked() {
+                if ui.small_button(rustudio_core::i18n::tr("manage_addons")).clicked() {
                     self.open_manage_addons_requested = true;
                 }
                 ui.label(
-                    egui::RichText::new("Tweak colors live, or browse and manage theme addons")
+                    egui::RichText::new(rustudio_core::i18n::tr("tweak_colors"))
                         .size(DESC_FONT)
                         .color(c::text_dim()),
                 );
@@ -2342,6 +2351,29 @@ fn paint_setting_label(
 
 /// Paints `text` left-aligned inside `rect`, eliding with `…` and clipping to `rect`.
 /// Returns `true` when the text had to be elided.
+/// Smooth popup entrance: 180 ms ease-out fade (plus the popup frame's own
+/// rounding) with no blur pass. Call at the top of a `Popup::show` closure;
+/// the open timestamp resets whenever the popup is closed, so every open
+/// animates and input is never blocked.
+fn popup_fade(ui: &mut egui::Ui, id: egui::Id) {
+    let now = ui.input(|i| i.time);
+    let key = id.with("syaa_popup_opened_at");
+    let opened = ui.ctx().data(|d| d.get_temp::<f64>(key));
+    let opened = match opened {
+        Some(t) if now - t < 1.0 => t,
+        _ => {
+            ui.ctx().data_mut(|d| d.insert_temp(key, now));
+            now
+        }
+    };
+    let t = ((now - opened) / 0.18).clamp(0.0, 1.0) as f32;
+    let ease = 1.0 - (1.0 - t).powi(3);
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    ui.multiply_opacity(ease);
+}
+
 fn paint_elided_text(
     ui: &egui::Ui,
     p: &egui::Painter,

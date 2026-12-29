@@ -35,9 +35,9 @@ device_chip_bg = "#1d1d2b"
 [metrics]
 corner_radius_window = 16
 corner_radius_widget = 12
-item_spacing = [6.0, 4.0]
-button_padding = [6.0, 2.0]
-tab_bar_height = 24.0
+item_spacing = [7.0, 5.0]
+button_padding = [7.0, 3.0]
+tab_bar_height = 26.0
 dock_separator_width = 2.0
 
 [chrome.surfaces.ribbon]

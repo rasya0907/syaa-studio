@@ -330,6 +330,14 @@ pub const OPTS: &[Opt] = &[
         env: "RUSTUDIO_SCRIPT_THEME",
         kind: OptKind::ScriptTheme,
     },
+    Opt {
+        key: "ui_language",
+        cat: "Appearance",
+        label: "Bahasa (Language)",
+        desc: "Language for Syaa Studio's main UI surfaces (start page, Settings, theme picker). Applies immediately; Roblox technical terms stay as-is.",
+        env: "RUSTUDIO_UI_LANGUAGE",
+        kind: OptKind::Choice(crate::i18n::LANGUAGES),
+    },
     Opt { key: "quality", cat: "Performance", label: "Graphics quality", desc: "Automatic adjusts the viewport quality level using recent frame times. Manual uses the settings below.", env: "RUSTUDIO_PERF_QUALITY", kind: OptKind::Choice(&[("manual", "Manual"), ("automatic", "Automatic")]) },
     Opt { key: "resolution", cat: "Performance", label: "3D resolution", desc: "Scales the 3D scene while keeping editor text sharp. The biggest saving on a weak graphics chip: 50% draws a quarter of the pixels.", env: "RUSTUDIO_PERF_RESOLUTION", kind: OptKind::Choice(&[("100", "100%"), ("75", "75%"), ("50", "50%"), ("33", "33%"), ("25", "25%")]) },
     Opt { key: "detail", cat: "Performance", label: "Shading detail", desc: "Medium drops sky reflections and extra lighting work; Low also drops material maps, the light grid, local lights and multisample anti-aliasing (as Studio's lower quality levels do), keeping sun, shadow and ambient. The biggest saving on a weak graphics chip.", env: "RUSTUDIO_PERF_DETAIL", kind: OptKind::Choice(&[("high", "High"), ("medium", "Medium"), ("low", "Low")]) },
@@ -438,8 +446,8 @@ pub const OPTS: &[Opt] = &[
     },
     Opt {
         key: "rotation_lock",
-        cat: "Interface",
-        label: "Rotation lock",
+        cat: "Appearance",
+        label: "Orientasi layar (Screen orientation)",
         desc: "Controls screen orientation on mobile devices. Off (Auto) rotates freely; Locked (Current) freezes the current rotation; Landscape and Portrait lock to that orientation.",
         env: "RUSTUDIO_ROTATION_LOCK",
         kind: OptKind::Choice(ROTATION_LOCK_MODES),
@@ -1708,6 +1716,7 @@ fn choice_default(key: &str) -> Option<&'static str> {
     match key {
         "vim_cursor" => return Some("block"),
         "rotation_lock" => return Some("landscape"),
+        "ui_language" => return Some("id"),
         "virtual_mouse_sensitivity" | "virtual_mouse_scroll_speed" => return Some("1.0x"),
         _ => {}
     }
@@ -1774,6 +1783,7 @@ pub fn shown(o: &Opt) -> Shown {
         "arrow_key_camera_snap_hold" => Shown::Bool(arrow_key_camera_snap_hold()),
         "hide_ai_features" => Shown::Bool(hide_ai_features()),
         "rotation_lock" => Shown::Choice(performance_choice("rotation_lock")),
+        "ui_language" => Shown::Choice(performance_choice("ui_language")),
         #[cfg(target_os = "android")]
         "keep_mouse_in_app" => Shown::Bool(keep_mouse_in_app()),
         "virtual_mouse" => Shown::Bool(virtual_mouse_enabled()),

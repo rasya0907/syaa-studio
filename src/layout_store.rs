@@ -356,12 +356,13 @@ impl Layout {
         if let Some(v) = self.show_view_selector { ed.ui.show_view_selector = v; }
         if let Some(v) = self.show_status_bar { ed.ui.show_status_bar = v; }
         if let Some(v) = self.show_fly_pad { ed.mobile_ui.show_fly_pad = v; }
-        if rustudio_core::rustudio_settings::has_saved_rotation_lock() {
-            crate::android_bridge::set_orientation(rustudio_core::rustudio_settings::rotation_lock_mode());
-        } else if let Some(v) = self.orientation_mode {
-            rustudio_core::rustudio_settings::set_rotation_lock_mode(v);
-            crate::android_bridge::set_orientation(v);
-        }
+        // Syaa Studio opens in landscape 16:9: the manifest starts the
+        // activity in sensorLandscape and the rotation_lock default is
+        // "landscape", so always re-apply the setting here. A legacy layout
+        // file's orientation_mode (saved by older builds, possibly portrait
+        // or auto) must not override that default; only an explicit choice
+        // in Settings (saved rotation_lock) changes it.
+        crate::android_bridge::set_orientation(rustudio_core::rustudio_settings::rotation_lock_mode());
         if let Some(v) = self.show_welds { ed.show_welds = v; }
         if let Some(v) = self.show_constraint_details { ed.show_constraint_details = v; }
         if let Some(v) = self.draw_constraints_on_top { ed.draw_constraints_on_top = v; }
