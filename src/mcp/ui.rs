@@ -936,6 +936,25 @@ impl Editor {
             }).size(11.5).color(brand_dim()));
         });
 
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "VFX Tepi Layar" } else { "Edge VFX" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.edge_vfx, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Asap/aurora lembut warna AI mengelilingi tepi layar selama AI aktif."
+            } else {
+                "Soft AI-coloured aurora smoke around the screen edges while an AI is active."
+            }).size(11.5).color(brand_dim()));
+        });
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "Efek Mengetik Script" } else { "Script Typing Effect" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.typing_fx, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "AI menulis script terlihat mengetik live. Visual saja, isi script tetap persis."
+            } else {
+                "AI script writes appear as live typing. Visual only; the script content stays exact."
+            }).size(11.5).color(brand_dim()));
+        });
+
         ui.add_space(12.0);
         section_divider(ui);
         ui.add_space(12.0);

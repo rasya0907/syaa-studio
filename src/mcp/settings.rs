@@ -254,6 +254,12 @@ pub struct McpSettings {
     /// Camera/selection follow what the AI is editing (v13).
     #[serde(default = "default_true")]
     pub follow_ai: bool,
+    /// Soft aurora/smoke glow around the screen edges while an AI works (v13.1).
+    #[serde(default = "default_true")]
+    pub edge_vfx: bool,
+    /// Live typing effect when an AI writes a script (v13.1, visual only).
+    #[serde(default = "default_true")]
+    pub typing_fx: bool,
 }
 
 fn default_true() -> bool {
@@ -272,6 +278,8 @@ impl Default for McpSettings {
             confirm: Confirm::Live,
             show_ai_cursor: true,
             follow_ai: true,
+            edge_vfx: true,
+            typing_fx: true,
         }
     }
 }

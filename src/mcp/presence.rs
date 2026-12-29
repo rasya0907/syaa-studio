@@ -47,6 +47,24 @@ pub struct Presence {
     island_w: f32,
     island_h: f32,
     island_alpha: f32,
+    /// Island controls row shown (tap the island to expand, v13.1).
+    island_controls: bool,
+    /// Edge aurora fade state (v13.1).
+    edge_alpha: f32,
+    /// Live typing replay for the latest AI script write (v13.1).
+    typing: Option<Typing>,
+}
+
+/// Visual-only replay of an AI `set_source`: the real Source is written
+/// once by the tool exactly as before; this only paints the text
+/// appearing character by character over the editor pane, so undo,
+/// dirty state and the final bytes can never be corrupted by it.
+pub struct Typing {
+    client: String,
+    path: String,
+    source: String,
+    color: [u8; 3],
+    started: Instant,
 }
 
 /// Stable colour per AI: the Syaa team keeps its colours (Muse royal
@@ -299,6 +317,18 @@ impl crate::app::Editor {
             }
         }
 
+        if tool == "set_source" && self.mcp.settings.typing_fx {
+            if let Some(src) = arg("source") {
+                self.mcp.presence.typing = Some(Typing {
+                    client: job.client.clone(),
+                    path: eff_path.map(short_path).unwrap_or_default(),
+                    // Cap the replay copy; long scripts show progress.
+                    source: src.chars().take(20000).collect(),
+                    color: color_for(&job.client),
+                    started: Instant::now(),
+                });
+            }
+        }
         self.mcp
             .presence
             .note(&job.client, tool, label, target, click);
@@ -351,6 +381,8 @@ impl crate::app::Editor {
         if !self.mcp.settings.show_ai_cursor {
             return;
         }
+        self.mcp_presence_edge_vfx(ctx, dt);
+        self.mcp_presence_typing(ctx);
         self.mcp_presence_island(ctx, dt);
         if self.mcp.presence.cursors.is_empty() {
             return;
@@ -403,17 +435,17 @@ impl crate::app::Editor {
             let n = c.trail.len();
             for (i, t) in c.trail.iter().enumerate() {
                 let f = (i + 1) as f32 / n.max(1) as f32;
-                painter.circle_filled(*t, 2.5 * f, col(0.28 * f));
+                painter.circle_filled(*t, 1.5 * f, col(0.18 * f));
             }
             // Click ripple.
             if let Some(at) = c.click_at {
                 let t = at.elapsed().as_secs_f32();
                 if t < 0.55 {
-                    let rad = 6.0 + t * 46.0;
+                    let rad = 4.0 + t * 30.0;
                     painter.circle_stroke(
                         pos,
                         rad,
-                        Stroke::new(2.0, col((1.0 - t / 0.55) * 0.8)),
+                        Stroke::new(1.5, col((1.0 - t / 0.55) * 0.8)),
                     );
                 }
             }
@@ -432,13 +464,21 @@ impl crate::app::Editor {
                 .map(|v| pos + *v * s)
                 .collect()
             };
+            // Slim macOS arrow (~19pt tall): soft shadow, thin white
+            // outline pass, coloured fill pass (v13.1, was too big).
+            let shadow: Vec<Pos2> = arrow(0.88).iter().map(|q| *q + Vec2::new(0.8, 1.2)).collect();
             painter.add(egui::Shape::convex_polygon(
-                arrow(1.18),
-                Color32::from_rgba_unmultiplied(255, 255, 255, (235.0 * alpha) as u8),
+                shadow,
+                Color32::from_rgba_unmultiplied(0, 0, 0, (70.0 * alpha) as u8),
                 Stroke::NONE,
             ));
             painter.add(egui::Shape::convex_polygon(
-                arrow(1.0),
+                arrow(0.97),
+                Color32::from_rgba_unmultiplied(255, 255, 255, (240.0 * alpha) as u8),
+                Stroke::NONE,
+            ));
+            painter.add(egui::Shape::convex_polygon(
+                arrow(0.84),
                 col(1.0),
                 Stroke::NONE,
             ));
@@ -446,20 +486,21 @@ impl crate::app::Editor {
             let text = if c.label.is_empty() {
                 c.display.clone()
             } else {
-                format!("{} · {}", c.display, c.label)
+                let short: String = c.label.chars().take(30).collect();
+                format!("{} · {}", c.display, short)
             };
             let galley = painter.layout_no_wrap(
                 text,
-                FontId::proportional(12.0),
+                FontId::proportional(10.5),
                 Color32::WHITE,
             );
-            let pad = Vec2::new(8.0, 4.0);
-            let mut pill_min = pos + Vec2::new(16.0, 14.0);
+            let pad = Vec2::new(6.0, 2.5);
+            let mut pill_min = pos + Vec2::new(13.0, 11.0);
             let pill_size = galley.size() + pad * 2.0;
             pill_min.x = pill_min.x.min(screen.max.x - pill_size.x - 6.0);
             pill_min.y = pill_min.y.min(screen.max.y - pill_size.y - 6.0);
             let pill = Rect::from_min_size(pill_min.max(screen.min + Vec2::splat(4.0)), pill_size);
-            painter.rect_filled(pill, CornerRadius::same(9), col(0.92));
+            painter.rect_filled(pill, CornerRadius::same(7), col(0.92));
             painter.galley(
                 pill.min + pad,
                 galley,
@@ -515,6 +556,13 @@ pub fn brand_for(name: &str) -> (String, &'static str, [u8; 3], [u8; 3]) {
         let c = color_for(name);
         (display_name(name), "AI", c, [148, 163, 184])
     }
+}
+
+/// Profile-image slot per AI brand (v13.1): syaa is collecting avatar
+/// images for Muse/GPT/Claude/Gemini/etc. Map brand -> bundled asset
+/// path here when they arrive; until then None = code-drawn monogram.
+pub fn avatar_asset(_brand: &str) -> Option<&'static str> {
+    None
 }
 
 /// Live status line for the island, ID/EN.
@@ -601,10 +649,11 @@ impl crate::app::Editor {
         if p.island_alpha < 0.02 {
             return;
         }
-        let max_w = (screen.width() - 24.0).clamp(200.0, 430.0);
-        let target_w = if expanded { max_w } else { 196.0_f32.min(max_w) };
-        let row_h = if expanded { 46.0 } else { 36.0 };
-        let target_h = 14.0 + row_h * rows.len().max(1) as f32 + if expanded { 36.0 } else { 0.0 };
+        let controls = expanded && self.mcp.presence.island_controls;
+        let max_w = (screen.width() - 24.0).clamp(180.0, 330.0);
+        let target_w = if expanded { max_w } else { 148.0_f32.min(max_w) };
+        let row_h = if expanded { 40.0 } else { 32.0 };
+        let target_h = 10.0 + row_h * rows.len().max(1) as f32 + if controls { 30.0 } else { 0.0 };
         if p.island_w < 1.0 {
             p.island_w = target_w * 0.6;
             p.island_h = target_h * 0.6;
@@ -615,7 +664,7 @@ impl crate::app::Editor {
         ctx.request_repaint();
 
         let island = Rect::from_min_size(
-            Pos2::new(screen.center().x - w * 0.5, screen.min.y + 46.0),
+            Pos2::new(screen.center().x - w * 0.5, screen.min.y + 108.0),
             Vec2::new(w, h),
         );
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -632,7 +681,7 @@ impl crate::app::Editor {
         let pulse = 0.55 + 0.45 * (time * 2.4).sin();
         painter.rect_stroke(
             island.expand(2.5 + pulse * 2.0),
-            CornerRadius::same(24),
+            CornerRadius::same(20),
             Stroke::new(2.0, rgba(lead, 0.35 * pulse)),
             egui::StrokeKind::Outside,
         );
@@ -640,7 +689,7 @@ impl crate::app::Editor {
         let bg = rustudio_engine::theme::bg();
         painter.rect_filled(
             island,
-            CornerRadius::same(22),
+            CornerRadius::same(18),
             Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (225.0 * alpha) as u8),
         );
         // Aurora shimmer: two soft colour blobs drifting inside, clipped.
@@ -655,7 +704,7 @@ impl crate::app::Editor {
         }
         painter.rect_stroke(
             island,
-            CornerRadius::same(22),
+            CornerRadius::same(18),
             Stroke::new(1.0, rgba(lead, 0.55)),
             egui::StrokeKind::Inside,
         );
@@ -666,54 +715,69 @@ impl crate::app::Editor {
             Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (255.0 * alpha) as u8)
         };
         for (i, (brand, mono, col, col2, status, age)) in rows.iter().enumerate() {
-            let y = island.min.y + 7.0 + row_h * i as f32;
-            let centre = Pos2::new(island.min.x + 26.0, y + row_h * 0.5);
+            let y = island.min.y + 5.0 + row_h * i as f32;
+            let centre = Pos2::new(island.min.x + 22.0, y + row_h * 0.5);
             // Brand avatar: two-tone disc + monogram (drawn, no logo asset).
-            painter.circle_filled(centre, 15.0, rgba(*col, 1.0));
-            painter.circle_filled(centre + Vec2::new(6.0, -6.0), 9.0, rgba(*col2, 0.55));
+            painter.circle_filled(centre, 11.0, rgba(*col, 1.0));
+            painter.circle_filled(centre + Vec2::new(4.5, -4.5), 6.5, rgba(*col2, 0.55));
             painter.text(
                 centre,
                 egui::Align2::CENTER_CENTER,
                 mono,
-                FontId::proportional(13.0),
+                FontId::proportional(10.5),
                 Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
             );
             // Live dot.
             let dot_a = if *age < 6.0 { 0.6 + 0.4 * (time * 3.0).sin() } else { 0.35 };
             painter.circle_filled(
-                centre + Vec2::new(11.0, 11.0),
-                3.5,
+                centre + Vec2::new(8.0, 8.0),
+                2.8,
                 rgba([52, 199, 89], dot_a),
             );
             painter.text(
-                Pos2::new(island.min.x + 50.0, y + 5.0),
+                Pos2::new(island.min.x + 40.0, y + 3.0),
                 egui::Align2::LEFT_TOP,
                 brand,
-                FontId::proportional(13.5),
+                FontId::proportional(12.0),
                 fade(text_col),
             );
             if expanded {
-                let mut s: String = status.chars().take(44).collect();
+                let mut s: String = status.chars().take(36).collect();
                 if total > 4 && i == 3 {
                     s = format!("{s}  (+{})", total - 4);
                 }
                 painter.text(
-                    Pos2::new(island.min.x + 50.0, y + 23.0),
+                    Pos2::new(island.min.x + 40.0, y + 19.0),
                     egui::Align2::LEFT_TOP,
                     s,
-                    FontId::proportional(11.5),
+                    FontId::proportional(10.5),
                     fade(dim_col),
                 );
             }
         }
 
-        if expanded {
+        // Tap the island to expand/collapse its controls (v13.1).
+        let tap = egui::Area::new(egui::Id::new("syaa_ai_island_tap"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(island.min)
+            .show(ctx, |ui| {
+                ui.allocate_exact_size(
+                    Vec2::new(island.width(), (island.height() - if controls { 30.0 } else { 0.0 }).max(1.0)),
+                    egui::Sense::click(),
+                )
+                .clicked()
+            })
+            .inner;
+        if tap {
+            self.mcp.presence.island_controls = !self.mcp.presence.island_controls;
+        }
+        if controls {
             // Small controls: follow toggle + Stop (pauses following only;
             // disconnect/revoke stays in the MCP panel, with its confirms).
             let follow = self.mcp.settings.follow_ai;
             let mut toggle = false;
             let mut stop = false;
-            let btn_y = island.max.y - 32.0;
+            let btn_y = island.max.y - 27.0;
             egui::Area::new(egui::Id::new("syaa_ai_island_buttons"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(island.min)
@@ -727,8 +791,8 @@ impl crate::app::Editor {
                         "Follow AI: Off"
                     };
                     let r1 = Rect::from_min_size(
-                        Pos2::new(island.max.x - 196.0, btn_y),
-                        Vec2::new(118.0, 26.0),
+                        Pos2::new(island.max.x - 168.0, btn_y),
+                        Vec2::new(104.0, 22.0),
                     );
                     if ui
                         .put(r1, egui::Button::new(egui::RichText::new(follow_label).size(11.5)).corner_radius(9))
@@ -737,8 +801,8 @@ impl crate::app::Editor {
                         toggle = true;
                     }
                     let r2 = Rect::from_min_size(
-                        Pos2::new(island.max.x - 70.0, btn_y),
-                        Vec2::new(58.0, 26.0),
+                        Pos2::new(island.max.x - 58.0, btn_y),
+                        Vec2::new(50.0, 22.0),
                     );
                     if ui
                         .put(r2, egui::Button::new(egui::RichText::new("Stop").size(11.5)).corner_radius(9))
@@ -761,6 +825,227 @@ impl crate::app::Editor {
                 self.mcp.presence.follow_paused_until =
                     Some(Instant::now() + Duration::from_secs(30));
             }
+        }
+    }
+}
+
+impl crate::app::Editor {
+    /// Soft aurora/smoke around the screen edges while an AI is active
+    /// (v13.1): a few dozen translucent blobs drifting along the border
+    /// in the lead AI's colour, very faint, fading in/out. Cheap: no
+    /// blur passes, bounded blob count, stops when no AI is present.
+    fn mcp_presence_edge_vfx(&mut self, ctx: &egui::Context, dt: f32) {
+        let lead = self
+            .mcp
+            .presence
+            .cursors
+            .iter()
+            .filter(|c| c.last.elapsed().as_secs_f32() <= 20.0)
+            .min_by_key(|c| c.last.elapsed())
+            .map(|c| c.color);
+        let target = if self.mcp.settings.edge_vfx && lead.is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        let k = 1.0 - (-dt * 3.0).exp();
+        let p = &mut self.mcp.presence;
+        p.edge_alpha += (target - p.edge_alpha) * k;
+        let alpha = p.edge_alpha;
+        let Some(col) = lead else { return };
+        if alpha < 0.02 {
+            return;
+        }
+        ctx.request_repaint();
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("syaa_ai_edge_vfx"),
+        ));
+        let time = ctx.input(|i| i.time) as f32;
+        let rgba = |a: f32| {
+            Color32::from_rgba_unmultiplied(col[0], col[1], col[2], (255.0 * alpha * a) as u8)
+        };
+        // Thin glowing border, breathing slowly.
+        let breathe = 0.5 + 0.5 * (time * 1.4).sin();
+        for inset in [1.0, 5.0, 11.0] {
+            painter.rect_stroke(
+                screen.shrink(inset),
+                CornerRadius::same(18),
+                Stroke::new(2.0, rgba(0.10 * (1.0 - inset / 14.0) * (0.6 + 0.4 * breathe))),
+                egui::StrokeKind::Inside,
+            );
+        }
+        // Smoke blobs drifting along the perimeter (bounded: 28).
+        let per = 2.0 * (screen.width() + screen.height());
+        for i in 0..28 {
+            let f = ((i as f32 / 28.0) + time * 0.012) % 1.0;
+            let mut d = f * per;
+            let pos = if d < screen.width() {
+                Pos2::new(screen.min.x + d, screen.min.y)
+            } else if {
+                d -= screen.width();
+                d < screen.height()
+            } {
+                Pos2::new(screen.max.x, screen.min.y + d)
+            } else if {
+                d -= screen.height();
+                d < screen.width()
+            } {
+                Pos2::new(screen.max.x - d, screen.max.y)
+            } else {
+                d -= screen.width();
+                Pos2::new(screen.min.x, screen.max.y - d)
+            };
+            let wob = (time * 0.9 + i as f32 * 1.7).sin();
+            let rad = 46.0 + 26.0 * wob;
+            // Concentric falloff reads as soft smoke without a blur pass.
+            for (rr, aa) in [(1.0, 0.045), (0.66, 0.06), (0.38, 0.08)] {
+                painter.circle_filled(pos, rad * rr, rgba(aa));
+            }
+        }
+    }
+
+    /// Live typing replay over the editor pane (v13.1). Visual only:
+    /// the tool already wrote the exact Source once; this paints it
+    /// appearing fast, line by line, with a blinking caret the AI
+    /// cursor follows, auto-scrolling to the newest line. Any touch
+    /// or key from the person cancels the replay instantly (the
+    /// person's edit always wins; nothing here touches the buffer).
+    fn mcp_presence_typing(&mut self, ctx: &egui::Context) {
+        if !self.mcp.settings.typing_fx {
+            self.mcp.presence.typing = None;
+            return;
+        }
+        let Some(t) = &self.mcp.presence.typing else {
+            return;
+        };
+        let total = t.source.chars().count().max(1);
+        // Short scripts type out; long ones race with line progress.
+        let dur = (total as f32 / 280.0).clamp(0.9, 4.5);
+        let elapsed = t.started.elapsed().as_secs_f32();
+        let user_took_over = elapsed > 0.35
+            && ctx.input(|i| i.pointer.any_pressed() || !i.events.is_empty() && i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_))));
+        if user_took_over || elapsed > dur + 0.7 {
+            self.mcp.presence.typing = None;
+            return;
+        }
+        ctx.request_repaint();
+        let screen = ctx.content_rect();
+        let frac = (elapsed / dur).clamp(0.0, 1.0);
+        let shown = ((total as f32 * frac) as usize).min(total);
+        let prefix: String = t.source.chars().take(shown).collect();
+        let total_lines = t.source.lines().count().max(1);
+        let shown_lines = prefix.lines().count().max(1);
+        let (brand, _mono, col, _col2) = brand_for(&t.client);
+        let card = Rect::from_min_max(
+            Pos2::new(
+                screen.min.x + screen.width() * 0.06,
+                screen.min.y + screen.height() * 0.16,
+            ),
+            Pos2::new(
+                screen.min.x + screen.width() * 0.64,
+                screen.min.y + screen.height() * 0.82,
+            ),
+        );
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("syaa_ai_typing"),
+        ));
+        let fade = if elapsed > dur {
+            1.0 - (elapsed - dur) / 0.7
+        } else {
+            1.0
+        };
+        let rgba = |c: [u8; 3], a: f32| {
+            Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * fade * a) as u8)
+        };
+        painter.rect_filled(
+            card,
+            CornerRadius::same(14),
+            Color32::from_rgba_unmultiplied(16, 16, 22, (238.0 * fade) as u8),
+        );
+        painter.rect_stroke(
+            card,
+            CornerRadius::same(14),
+            Stroke::new(1.2, rgba(col, 0.75)),
+            egui::StrokeKind::Inside,
+        );
+        // Header: who is typing, which script, line progress.
+        painter.circle_filled(card.min + Vec2::new(18.0, 18.0), 8.0, rgba(col, 1.0));
+        painter.text(
+            card.min + Vec2::new(32.0, 10.0),
+            egui::Align2::LEFT_TOP,
+            format!("{brand} · {}", t.path),
+            FontId::proportional(12.0),
+            Color32::from_rgba_unmultiplied(244, 234, 216, (255.0 * fade) as u8),
+        );
+        painter.text(
+            Pos2::new(card.max.x - 12.0, card.min.y + 10.0),
+            egui::Align2::RIGHT_TOP,
+            format!("{shown_lines}/{total_lines}"),
+            FontId::proportional(11.0),
+            rgba(col, 0.95),
+        );
+        // Progress bar.
+        let bar = Rect::from_min_size(
+            Pos2::new(card.min.x + 12.0, card.min.y + 32.0),
+            Vec2::new(card.width() - 24.0, 3.0),
+        );
+        painter.rect_filled(bar, CornerRadius::same(2), rgba(col, 0.25));
+        painter.rect_filled(
+            Rect::from_min_size(bar.min, Vec2::new(bar.width() * frac, 3.0)),
+            CornerRadius::same(2),
+            rgba(col, 0.95),
+        );
+        // Code, auto-scrolled: only the newest lines that fit.
+        let line_h = 16.0;
+        let code_top = card.min.y + 44.0;
+        let max_lines = (((card.max.y - 12.0) - code_top) / line_h).floor().max(1.0) as usize;
+        let lines: Vec<&str> = prefix.lines().collect();
+        let start = lines.len().saturating_sub(max_lines);
+        let clip = painter.with_clip_rect(card.shrink(6.0));
+        let mut caret = Pos2::new(card.min.x + 52.0, code_top);
+        for (i, line) in lines.iter().enumerate().skip(start) {
+            let y = code_top + (i - start) as f32 * line_h;
+            clip.text(
+                Pos2::new(card.min.x + 14.0, y),
+                egui::Align2::LEFT_TOP,
+                format!("{}", i + 1),
+                FontId::monospace(11.0),
+                Color32::from_rgba_unmultiplied(120, 124, 140, (255.0 * fade) as u8),
+            );
+            let galley = clip.layout_no_wrap(
+                line.to_string(),
+                FontId::monospace(12.0),
+                Color32::from_rgba_unmultiplied(230, 232, 240, (255.0 * fade) as u8),
+            );
+            let w = galley.size().x;
+            clip.galley(
+                Pos2::new(card.min.x + 52.0, y),
+                galley,
+                Color32::from_rgba_unmultiplied(230, 232, 240, (255.0 * fade) as u8),
+            );
+            caret = Pos2::new(card.min.x + 52.0 + w + 2.0, y);
+        }
+        // Blinking caret; the AI cursor glides after it.
+        let time = ctx.input(|i| i.time) as f32;
+        if (time * 2.2) % 1.0 < 0.65 {
+            painter.rect_filled(
+                Rect::from_min_size(caret, Vec2::new(2.0, 14.0)),
+                CornerRadius::same(1),
+                rgba(col, 1.0),
+            );
+        }
+        let client = t.client.clone();
+        if let Some(c) = self
+            .mcp
+            .presence
+            .cursors
+            .iter_mut()
+            .find(|c| c.name == client)
+        {
+            c.target = caret + Vec2::new(4.0, 6.0);
         }
     }
 }
