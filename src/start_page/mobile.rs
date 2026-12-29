@@ -1288,7 +1288,8 @@ impl Editor {
         ui.add_space(if compact_h { 8.0 } else { 10.0 });
 
         // Pinned footer: Place ID / URL modal button.
-        let footer_h = sec_h + 14.0;
+        // sec_h + separator/spacing (7) + safe bottom padding (12).
+        let footer_h = sec_h + 19.0;
         let nav_h = (ui.available_height() - footer_h).max(80.0);
         egui::ScrollArea::vertical()
             .id_salt("start_mobile_rail_scroll")
@@ -1332,6 +1333,9 @@ impl Editor {
             });
 
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            // bottom_up: first space added sits below the button, keeping
+            // it off the screen's bottom edge / gesture area.
+            ui.add_space(12.0);
             if action_button(ui, Vec2::new(w, sec_h), "link", "Place ID / URL", false).clicked() {
                 self.start.mobile_url_sheet = true;
             }

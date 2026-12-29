@@ -1879,7 +1879,10 @@ impl Editor {
             }
             }
         }
-        let content_w = ribbon_ui.min_rect().width();
+        let measured_w = ribbon_ui.min_rect().width();
+        // End padding: at full scroll the last button sits clear of the
+        // right edge instead of flush against (cut by) it.
+        let content_w = if measured_w > strip_rect.width() { measured_w + 14.0 } else { measured_w };
         let next_max_scroll = (content_w - strip_rect.width()).max(0.0);
         state.content_w = content_w;
         state.scroll_x = state.scroll_x.clamp(0.0, next_max_scroll);
@@ -1889,7 +1892,7 @@ impl Editor {
         if next_max_scroll > 1.0 && strip_rect.width() > 48.0 {
             let can_left = state.scroll_x > 1.0;
             let can_right = state.scroll_x < next_max_scroll - 1.0;
-            let btn_w = 22.0_f32.min(strip_rect.width() * 0.12);
+            let btn_w = 26.0_f32.min(strip_rect.width() * 0.12);
             let fade_w = 24.0_f32.min(strip_rect.width() * 0.14);
             let step = (strip_rect.width() * 0.65).max(160.0);
             let panel_bg = theme::panel();
@@ -1909,12 +1912,16 @@ impl Editor {
                 let resp = ui
                     .interact(solid_r, egui::Id::new("studio_ribbon_scroll_left"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let pill_r = solid_r.shrink2(Vec2::new(2.0, 8.0));
-                if resp.is_pointer_button_down_on() {
-                    p.rect_filled(pill_r, 4.0, theme::active_tab());
+                let pill_r = solid_r.shrink2(Vec2::new(2.0, 6.0));
+                let pill_bg = if resp.is_pointer_button_down_on() {
+                    theme::active_tab()
                 } else if resp.hovered() {
-                    p.rect_filled(pill_r, 4.0, theme::hover_bg());
-                }
+                    theme::hover_bg()
+                } else {
+                    theme::panel_alt()
+                };
+                p.rect_filled(pill_r, 8.0, pill_bg);
+                p.rect_stroke(pill_r, 8.0, egui::Stroke::new(1.0, theme::divider()), egui::StrokeKind::Inside);
                 let col = if resp.hovered() || resp.is_pointer_button_down_on() {
                     theme::text()
                 } else {
@@ -1948,12 +1955,16 @@ impl Editor {
                 let resp = ui
                     .interact(solid_r, egui::Id::new("studio_ribbon_scroll_right"), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let pill_r = solid_r.shrink2(Vec2::new(2.0, 8.0));
-                if resp.is_pointer_button_down_on() {
-                    p.rect_filled(pill_r, 4.0, theme::active_tab());
+                let pill_r = solid_r.shrink2(Vec2::new(2.0, 6.0));
+                let pill_bg = if resp.is_pointer_button_down_on() {
+                    theme::active_tab()
                 } else if resp.hovered() {
-                    p.rect_filled(pill_r, 4.0, theme::hover_bg());
-                }
+                    theme::hover_bg()
+                } else {
+                    theme::panel_alt()
+                };
+                p.rect_filled(pill_r, 8.0, pill_bg);
+                p.rect_stroke(pill_r, 8.0, egui::Stroke::new(1.0, theme::divider()), egui::StrokeKind::Inside);
                 let col = if resp.hovered() || resp.is_pointer_button_down_on() {
                     theme::text()
                 } else {

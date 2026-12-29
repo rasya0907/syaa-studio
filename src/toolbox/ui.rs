@@ -165,6 +165,15 @@ fn icon_button(ui: &mut egui::Ui, name: &str, size: f32, active: bool, tip: &str
     if tip.is_empty() { resp } else { resp.on_hover_text(tip) }
 }
 
+/// An icon button drawn at a fixed rect inside the search pill.
+fn pill_icon_button(ui: &mut egui::Ui, r: Rect, name: &str, active: bool, tip: &str) -> egui::Response {
+    let resp = ui.interact(r, ui.id().with(("tbpill", name)), Sense::click());
+    let bg = if active { theme::select_bg() } else if resp.hovered() { tile_hover() } else { tile() };
+    ui.painter().rect_filled(r, 9.0, bg);
+    icon(ui.painter(), r.shrink(6.0), name, if active { Color32::WHITE } else { theme::text() });
+    resp.on_hover_text(tip)
+}
+
 /// A rounded pill button ("Sort: Relevance ▾").
 fn pill(ui: &mut egui::Ui, text: &str, open: bool, chevron: bool) -> egui::Response {
     let font = FontId::proportional(13.0);
@@ -313,9 +322,12 @@ impl Editor {
             let resp = ui.interact(r, ui.id().with(("tbtab", i)), Sense::click()).on_hover_text(t.label());
             let sel = self.toolbox.st.tab == *t;
             let bg = if sel { theme::active_tab() } else if resp.hovered() { theme::hover_bg() } else { theme::panel_dark() };
-            ui.painter().rect_filled(r.shrink2(Vec2::new(0.5, 0.0)), 0.0, bg);
+            // Rounded tab cells with a gap on every side, never sharp
+            // squares glued to each other / the panel edge.
+            let cell = r.shrink2(Vec2::new(3.0, 3.0));
+            ui.painter().rect_filled(cell, 8.0, bg);
             if sel {
-                ui.painter().rect_filled(Rect::from_min_size(Pos2::new(r.min.x, r.max.y - 2.0), Vec2::new(r.width(), 2.0)), 0.0, theme::accent());
+                ui.painter().rect_filled(Rect::from_min_max(Pos2::new(cell.min.x + 8.0, cell.max.y - 3.0), Pos2::new(cell.max.x - 8.0, cell.max.y - 1.0)), 1.0, theme::accent());
             }
             let name = if sel { format!("{}-filled", icons[i]) } else { icons[i].to_string() };
             let name = if rustudio_engine::ti::has(&name) { name } else { icons[i].to_string() };
@@ -392,9 +404,12 @@ impl Editor {
         let search_rect = ui
             .scope_builder(egui::UiBuilder::new().id(search_row_id), |ui| {
                 ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(4.0);
-                let w = (ui.available_width() - 70.0).max(60.0);
+                let w = (ui.available_width() - 4.0).max(60.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::hover());
+                let filter_r = Rect::from_center_size(Pos2::new(r.max.x - 18.0, r.center().y), Vec2::splat(28.0));
+                let bookmark_r = Rect::from_center_size(Pos2::new(filter_r.min.x - 18.0, r.center().y), Vec2::splat(28.0));
                 ui.painter().rect(r, r.height() * 0.5, theme::panel_dark(), Stroke::new(1.0, if self.toolbox.ui.search_focused { theme::select() } else { theme::divider() }), StrokeKind::Inside);
                 let go_r = Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(22.0));
                 let go_resp = ui.interact(go_r, ui.id().with("tbsearchgo"), Sense::click());
@@ -405,7 +420,8 @@ impl Editor {
                     if go_resp.hovered() { theme::text() } else { theme::text_dim() },
                 );
                 let was_focused = self.toolbox.ui.search_focused;
-                let text_r = Rect::from_min_max(Pos2::new(r.min.x + 26.0, r.min.y + 2.0), Pos2::new(r.max.x - 26.0, r.max.y - 2.0));
+                let text_right = if self.toolbox.st.query.is_empty() { bookmark_r.min.x - 6.0 } else { bookmark_r.min.x - 28.0 };
+                let text_r = Rect::from_min_max(Pos2::new(r.min.x + 26.0, r.min.y + 2.0), Pos2::new(text_right.max(r.min.x + 40.0), r.max.y - 2.0));
                 let te = egui::TextEdit::singleline(&mut self.toolbox.st.query)
                     .id(search_edit_id)
                     .hint_text("Search")
@@ -444,7 +460,7 @@ impl Editor {
                     crate::android_bridge::hide_keyboard_now();
                 }
                 if !self.toolbox.st.query.is_empty() {
-                    let xr = Rect::from_center_size(Pos2::new(r.max.x - 13.0, r.center().y), Vec2::splat(18.0));
+                    let xr = Rect::from_center_size(Pos2::new(bookmark_r.min.x - 13.0, r.center().y), Vec2::splat(18.0));
                     let x = ui.interact(xr, ui.id().with("tbclear"), Sense::click());
                     icon(ui.painter(), xr.shrink(2.0), "x", if x.hovered() { theme::text() } else { theme::text_dim() });
                     if x.clicked() {
@@ -455,12 +471,12 @@ impl Editor {
                         }
                     }
                 }
-                if icon_button(ui, "bookmark", 28.0, false, "Saved: your saved Creator Store items").clicked() {
+                if pill_icon_button(ui, bookmark_r, "bookmark", false, "Saved: your saved Creator Store items").clicked() {
                     cmds.push(Cmd::Url("https://create.roblox.com/store/saved".into()));
                 }
                 let cur_kind = self.toolbox.current_cat().and_then(|c| categories::find(&c)).map(|c| c.kind).unwrap_or(Kind::Model);
                 let active = self.toolbox.st.filters.active_for(cur_kind);
-                let fb = icon_button(ui, "adjustments-horizontal", 28.0, self.toolbox.ui.filters_open, "Filters");
+                let fb = pill_icon_button(ui, filter_r, "adjustments-horizontal", self.toolbox.ui.filters_open, "Filters");
                 if active {
                     ui.painter().circle_filled(fb.rect.right_top() + Vec2::new(-4.0, 4.0), 3.5, theme::accent());
                 }
@@ -619,6 +635,7 @@ impl Editor {
             || rustudio_core::rustudio_settings::touch_device();
         let mut sa = egui::ScrollArea::vertical()
             .id_salt(("tbscroll", key.clone()))
+            .max_height(ui.available_height().max(60.0))
             .scroll_source(egui::scroll_area::ScrollSource {
                 scroll_bar: true,
                 drag: if touch_scroll {
@@ -638,7 +655,12 @@ impl Editor {
             }
         }
         self.toolbox.ui.restored.insert(key.clone());
-        let out = sa.show_viewport(ui, |ui, vp| add(self, ui, vp));
+        let out = sa.show_viewport(ui, |ui, vp| {
+            add(self, ui, vp);
+            // Bottom breathing room: the last cards scroll fully into
+            // view instead of sitting cut off at the panel's bottom edge.
+            ui.add_space(24.0);
+        });
         let off = out.state.offset.y;
         self.toolbox.st.scroll.insert(key, off);
         let content = out.content_size.y;

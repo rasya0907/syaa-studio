@@ -307,6 +307,9 @@ impl Editor {
                                                             1 => self.setup_step_layout(ui, inner_w, compact, touch),
                                                             _ => self.setup_step_account(ui, inner_w, touch),
                                                         }
+                                                        // Clearance so the last row can
+                                                        // scroll fully above the fade cue.
+                                                        ui.add_space(20.0);
                                                     },
                                                 );
                                             });
@@ -314,24 +317,34 @@ impl Editor {
                                         // content sits below the fold.
                                         let max_off = (scroll_out.content_size.y - body_h).max(0.0);
                                         if max_off > 4.0 && scroll_out.state.offset.y < max_off - 4.0 {
+                                            // Short, soft fade only: a tall opaque
+                                            // band used to bury the second theme
+                                            // row's labels (Retro 2013 / Catppuccin
+                                            // Mocha / One Dark Pro).
                                             let fade = Rect::from_min_max(
-                                                Pos2::new(scroll_out.inner_rect.min.x, scroll_out.inner_rect.max.y - 30.0),
+                                                Pos2::new(scroll_out.inner_rect.min.x, scroll_out.inner_rect.max.y - 16.0),
                                                 scroll_out.inner_rect.max,
                                             );
                                             let p = ui.painter();
-                                            for i in 0..3 {
+                                            for i in 0..4 {
                                                 let band = Rect::from_min_max(
-                                                    Pos2::new(fade.min.x, fade.min.y + i as f32 * 10.0),
-                                                    Pos2::new(fade.max.x, fade.min.y + (i as f32 + 1.0) * 10.0),
+                                                    Pos2::new(fade.min.x, fade.min.y + i as f32 * 4.0),
+                                                    Pos2::new(fade.max.x, fade.min.y + (i as f32 + 1.0) * 4.0),
                                                 );
-                                                p.rect_filled(band, 0.0, theme::panel().gamma_multiply(0.35 + 0.3 * i as f32));
+                                                p.rect_filled(band, 0.0, theme::panel().gamma_multiply(0.16 + 0.2 * i as f32));
                                             }
+                                            // Chevron pill in the bottom-right
+                                            // scrollbar gutter, never centred over
+                                            // a card label.
+                                            let cue = Rect::from_center_size(
+                                                Pos2::new(fade.max.x - 13.0, fade.max.y - 10.0),
+                                                Vec2::new(22.0, 16.0),
+                                            );
+                                            p.rect_filled(cue, 8.0, theme::panel_alt());
+                                            p.rect_stroke(cue, 8.0, Stroke::new(1.0, theme::divider()), egui::StrokeKind::Inside);
                                             rustudio_engine::ti::paint(
                                                 p,
-                                                Rect::from_center_size(
-                                                    Pos2::new(fade.center().x, fade.max.y - 11.0),
-                                                    Vec2::splat(16.0),
-                                                ),
+                                                Rect::from_center_size(cue.center(), Vec2::splat(13.0)),
                                                 "chevron-down",
                                                 theme::text_dim(),
                                             );

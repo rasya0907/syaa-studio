@@ -111,7 +111,10 @@ fn strip_button(
         &style.tab.inactive
     };
     let p = ui.painter();
-    p.rect_filled(r, 0.0, state.bg_fill);
+    // Inset + rounded so the rail reads as floating buttons with a gap
+    // from the panel/viewport edge instead of sharp squares glued to it.
+    let face = if bottom { r.shrink2(vec2(2.0, 2.0)) } else { r.shrink2(vec2(3.0, 2.0)) };
+    p.rect_filled(face, 7.0, state.bg_fill);
     if bottom {
         p.text(
             r.left_center() + vec2(25.0, 0.0),
@@ -120,11 +123,7 @@ fn strip_button(
             FontId::proportional(11.5),
             state.text_color,
         );
-        p.vline(
-            r.right() - 0.5,
-            r.y_range(),
-            (1.0, style.tab_bar.hline_color),
-        );
+        let _ = style.tab_bar.hline_color;
     }
     let icon = if bottom {
         Rect::from_center_size(r.left_center() + vec2(14.0, 0.0), vec2(14.0, 14.0))

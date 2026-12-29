@@ -1810,7 +1810,7 @@ impl Editor {
                             if pill_button(ui, tr_id("← Kembali", "← Back"), pill_bg(), text_bright()).clicked() {
                                 self.assistant.settings_open = false;
                             }
-                            ui.add_space(6.0);
+                            ui.add_space(4.0);
                             ui.label(
                                 RichText::new(tr_id("Provider & API Key", "Providers & API keys"))
                                     .size(13.5)
@@ -1885,7 +1885,7 @@ impl Editor {
                                     1.0,
                                     li_pal.as_ref().map_or_else(border_subtle, |p| p.border),
                                 ))
-                                .inner_margin(Margin::same(10))
+                                .inner_margin(Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
                                     if is_li_openai {
                                         li_deco_slot = Some(ui.painter().add(egui::Shape::Noop));
@@ -1904,7 +1904,7 @@ impl Editor {
                                                 |ui| {
                                                     if lower_inference_cta_btn_compact(
                                                         ui,
-                                                        "Get an API key",
+                                                        tr_id("Dapatkan API key", "Get an API key"),
                                                         pal,
                                                     )
                                                     .on_hover_text(LOWER_INFERENCE_REFERRAL_URL)
@@ -1958,7 +1958,7 @@ impl Editor {
                                         _ => "",
                                     };
                                     let key_resp = ui.add_sized(
-                                        Vec2::new(inner_w, 26.0),
+                                        Vec2::new(inner_w, 24.0),
                                         egui::TextEdit::singleline(key_ref)
                                             .password(true)
                                             .hint_text(hint),
@@ -1976,7 +1976,7 @@ impl Editor {
                                     }
 
                                     if prov == AssistantProvider::OpenAI {
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.label(
                                             RichText::new(
                                                 "Base URL (OpenAI, OpenRouter, Ollama, …)",
@@ -2006,14 +2006,14 @@ impl Editor {
                                             );
                                             changed = true;
                                         }
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         if render_api_mode_selector(
                                             ui,
                                             &mut self.assistant.byok.openai_api_mode,
                                         ) {
                                             changed = true;
                                         }
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         ui.label(
                                             RichText::new(tr_id("Model ID (otomatis atau manual)", "Model ID (auto-filled or manual)"))
                                                 .size(10.5)
@@ -2045,7 +2045,7 @@ impl Editor {
                                         ui.horizontal(|ui| {
                                             ui.spinner();
                                             ui.label(
-                                                RichText::new("Fetching available models…")
+                                                RichText::new(tr_id("Mengambil daftar model…", "Fetching available models…"))
                                                     .size(11.0)
                                                     .color(text_muted()),
                                             );
@@ -2060,10 +2060,14 @@ impl Editor {
                                     } else if let Some(cnt) = model_cnt {
                                         ui.add_space(5.0);
                                         ui.label(
-                                            RichText::new(format!(
-                                                "{cnt} model{} available in chat picker",
-                                                if cnt == 1 { "" } else { "s" }
-                                            ))
+                                            RichText::new(if id_lang() {
+                                                format!("{cnt} model tersedia di pemilih chat")
+                                            } else {
+                                                format!(
+                                                    "{cnt} model{} available in chat picker",
+                                                    if cnt == 1 { "" } else { "s" }
+                                                )
+                                            })
                                             .size(11.0)
                                             .color(OK_GREEN),
                                         );
@@ -2090,32 +2094,66 @@ impl Editor {
 
                         // Additional OpenAI-compatible providers
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("OpenAI-Compatible Providers")
-                                    .size(12.5)
-                                    .strong()
-                                    .color(text_bright()),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if pill_button(
-                                    ui,
-                                    "+ Add provider",
-                                    theme::accent(),
-                                    theme::text_on(theme::accent()),
-                                )
-                                .clicked()
-                                {
-                                    add_custom = true;
-                                }
+                        // Title + add button share one row only when both
+                        // fit; on a narrow panel the button drops below the
+                        // (wrapping) title instead of painting over it.
+                        let add_label = tr_id("+ Tambah provider", "+ Add provider");
+                        let add_btn_w = ui
+                            .painter()
+                            .layout_no_wrap(
+                                add_label.into(),
+                                FontId::proportional(12.0),
+                                text_bright(),
+                            )
+                            .size()
+                            .x
+                            + 20.0;
+                        let providers_title = RichText::new(tr_id(
+                            "Provider Kompatibel OpenAI",
+                            "OpenAI-Compatible Providers",
+                        ))
+                        .size(12.5)
+                        .strong()
+                        .color(text_bright());
+                        if ui.available_width() >= add_btn_w + 196.0 {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Label::new(providers_title).truncate());
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if pill_button(
+                                        ui,
+                                        add_label,
+                                        theme::accent(),
+                                        theme::text_on(theme::accent()),
+                                    )
+                                    .clicked()
+                                    {
+                                        add_custom = true;
+                                    }
+                                });
                             });
-                        });
-                        ui.add_space(6.0);
+                        } else {
+                            ui.add(egui::Label::new(providers_title).wrap());
+                            ui.add_space(4.0);
+                            if pill_button(
+                                ui,
+                                add_label,
+                                theme::accent(),
+                                theme::text_on(theme::accent()),
+                            )
+                            .clicked()
+                            {
+                                add_custom = true;
+                            }
+                        }
+                        ui.add_space(4.0);
 
                         if self.assistant.byok.custom_providers.is_empty() {
                             ui.label(
                                 RichText::new(
-                                    "Add multiple OpenAI-compatible endpoints (LowerInference, OpenRouter, DeepSeek, Groq, Ollama, LM Studio, or custom /responses proxies).",
+                                    tr_id(
+                                        "Tambahkan beberapa endpoint yang kompatibel dengan OpenAI (LowerInference, OpenRouter, DeepSeek, Groq, Ollama, LM Studio, atau proxy /responses kustom).",
+                                        "Add multiple OpenAI-compatible endpoints (LowerInference, OpenRouter, DeepSeek, Groq, Ollama, LM Studio, or custom /responses proxies).",
+                                    ),
                                 )
                                 .size(11.0)
                                 .color(text_faint()),
@@ -2155,7 +2193,7 @@ impl Editor {
                                     1.0,
                                     li_pal.as_ref().map_or_else(border_subtle, |p| p.border),
                                 ))
-                                .inner_margin(Margin::same(10))
+                                .inner_margin(Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
                                     if is_li {
                                         li_deco_slot = Some(ui.painter().add(egui::Shape::Noop));
@@ -2181,7 +2219,7 @@ impl Editor {
                                                         13.5,
                                                         22.0,
                                                         text_faint(),
-                                                        "Remove provider",
+                                                        tr_id("Hapus provider", "Remove provider"),
                                                     )
                                                     .clicked()
                                                     {
@@ -2189,7 +2227,7 @@ impl Editor {
                                                     }
                                                     if lower_inference_cta_btn_compact(
                                                         ui,
-                                                        "Get an API key",
+                                                        tr_id("Dapatkan API key", "Get an API key"),
                                                         pal,
                                                     )
                                                     .on_hover_text(LOWER_INFERENCE_REFERRAL_URL)
@@ -2203,7 +2241,7 @@ impl Editor {
                                                 },
                                             );
                                         });
-                                        ui.add_space(6.0);
+                                        ui.add_space(4.0);
                                         let name_resp = ui.add_sized(
                                             Vec2::new(inner_w, 24.0),
                                             egui::TextEdit::singleline(&mut prov.name)
@@ -2224,7 +2262,7 @@ impl Editor {
                                                 Vec2::new(name_w, 24.0),
                                                 egui::TextEdit::singleline(&mut prov.name)
                                                     .id(egui::Id::new(("custom_prov_name", &cid)))
-                                                    .hint_text("Provider name (e.g. OpenRouter, Ollama)"),
+                                                    .hint_text(tr_id("Nama provider (mis. OpenRouter, Ollama)", "Provider name (e.g. OpenRouter, Ollama)")),
                                             );
                                             let name_edited = assistant_text_edit_long_press_menu(
                                                 ui, &name_resp, &mut prov.name, true, false,
@@ -2238,7 +2276,7 @@ impl Editor {
                                                 13.5,
                                                 24.0,
                                                 text_faint(),
-                                                "Remove provider",
+                                                tr_id("Hapus provider", "Remove provider"),
                                             )
                                             .clicked()
                                             {
@@ -2247,7 +2285,7 @@ impl Editor {
                                         });
                                     }
 
-                                    ui.add_space(6.0);
+                                    ui.add_space(4.0);
                                     ui.label(RichText::new("Base URL").size(10.5).color(text_muted()));
                                     ui.add_space(2.0);
                                     let url_resp = ui.add_sized(
@@ -2267,7 +2305,7 @@ impl Editor {
                                         changed = true;
                                     }
 
-                                    ui.add_space(6.0);
+                                    ui.add_space(4.0);
                                     ui.label(RichText::new("API Key").size(10.5).color(text_muted()));
                                     ui.add_space(2.0);
                                     let key_hint = if is_li {
@@ -2289,12 +2327,12 @@ impl Editor {
                                         changed = true;
                                     }
 
-                                    ui.add_space(6.0);
+                                    ui.add_space(4.0);
                                     if render_api_mode_selector(ui, &mut prov.api_mode) {
                                         changed = true;
                                     }
 
-                                    ui.add_space(6.0);
+                                    ui.add_space(4.0);
                                     ui.label(
                                         RichText::new(tr_id("Model ID (otomatis atau manual)", "Model ID (auto-filled or manual)"))
                                             .size(10.5)
@@ -2320,7 +2358,7 @@ impl Editor {
                                         ui.horizontal(|ui| {
                                             ui.spinner();
                                             ui.label(
-                                                RichText::new("Fetching available models…")
+                                                RichText::new(tr_id("Mengambil daftar model…", "Fetching available models…"))
                                                     .size(11.0)
                                                     .color(text_muted()),
                                             );
@@ -2335,17 +2373,21 @@ impl Editor {
                                     } else if let Some(cnt) = model_cnt {
                                         ui.add_space(5.0);
                                         ui.label(
-                                            RichText::new(format!(
-                                                "{cnt} model{} available in chat picker",
-                                                if cnt == 1 { "" } else { "s" }
-                                            ))
+                                            RichText::new(if id_lang() {
+                                                format!("{cnt} model tersedia di pemilih chat")
+                                            } else {
+                                                format!(
+                                                    "{cnt} model{} available in chat picker",
+                                                    if cnt == 1 { "" } else { "s" }
+                                                )
+                                            })
                                             .size(11.0)
                                             .color(OK_GREEN),
                                         );
                                     } else if !has_creds {
                                         ui.add_space(4.0);
                                         ui.label(
-                                            RichText::new("Enter Base URL and API key (or local http:// URL)")
+                                            RichText::new(tr_id("Masukkan Base URL dan API key (atau URL http:// lokal)", "Enter Base URL and API key (or local http:// URL)"))
                                                 .size(10.5)
                                                 .color(text_faint()),
                                         );
@@ -2364,10 +2406,17 @@ impl Editor {
                         }
 
                         ui.add_space(4.0);
+                        // Never show the on-disk path to the user.
                         let storage_note = if cfg!(target_arch = "wasm32") {
-                            "Stored locally in your browser (localStorage). Requests go directly to the provider API."
+                            tr_id(
+                                "Tersimpan aman di browser ini. Permintaan dikirim langsung ke API provider.",
+                                "Stored securely in this browser. Requests go directly to the provider API.",
+                            )
                         } else {
-                            "Stored locally in ~/.config/rustudio/assistant_byok.json (0600 permissions)."
+                            tr_id(
+                                "Tersimpan aman di perangkat ini.",
+                                "Stored securely on this device.",
+                            )
                         };
                         ui.label(RichText::new(storage_note).size(10.5).color(text_faint()));
                     });
@@ -5596,7 +5645,7 @@ fn render_lower_inference_settings_card(
                         {
                             action = LowerInferenceSettingsAction::AddEndpoint;
                         }
-                        if lower_inference_cta_btn(ui, "Get an API key", &pal)
+                        if lower_inference_cta_btn(ui, tr_id("Dapatkan API key", "Get an API key"), &pal)
                             .on_hover_text(LOWER_INFERENCE_REFERRAL_URL)
                             .clicked()
                         {
@@ -5639,7 +5688,7 @@ fn render_lower_inference_settings_card(
                 ui.add_space(7.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
-                    if lower_inference_cta_btn(ui, "Get an API key", &pal)
+                    if lower_inference_cta_btn(ui, tr_id("Dapatkan API key", "Get an API key"), &pal)
                         .on_hover_text(LOWER_INFERENCE_REFERRAL_URL)
                         .clicked()
                     {

@@ -231,7 +231,7 @@ impl Thread {
         let now = now_ms();
         Self {
             id: format!("rs-thread-{now}"),
-            title: "New chat".into(),
+            title: default_thread_title().into(),
             created_ms: now,
             updated_ms: now,
             mode,
@@ -5009,6 +5009,12 @@ fn summarize_tool_content(content: &[J]) -> String {
     }
 }
 
+/// Default title for a fresh thread, in the active UI language
+/// (Indonesia by default, matching `tr_id` in the assistant UI).
+fn default_thread_title() -> &'static str {
+    if rustudio_core::i18n::language_id() == "en" { "New chat" } else { "Chat baru" }
+}
+
 fn make_thread_title(prompt: &str) -> String {
     let first_line = prompt.lines().next().unwrap_or(prompt).trim();
     let mut title: String = first_line.chars().take(42).collect();
@@ -5016,7 +5022,7 @@ fn make_thread_title(prompt: &str) -> String {
         title.push('…');
     }
     if title.is_empty() {
-        "New chat".into()
+        default_thread_title().into()
     } else {
         title
     }

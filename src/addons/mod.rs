@@ -507,7 +507,7 @@ pub fn init(mut config: DiscoveryConfig) {
         // reset once to the Syaa Hub dark default. Dark picks are kept.
         // Every explicit pick from v9 on sets the marker (set_addon_ui_theme)
         // and is never overridden again.
-        if s.active_ui_theme_id != DEFAULT_UI_THEME_ID {
+        if s.active_ui_theme_id != DEFAULT_UI_THEME_ID && !rs::ui_theme_chosen() {
             let saved_appearance = s
                 .registry
                 .find_ui_theme(&s.active_ui_theme_id)

@@ -1030,12 +1030,22 @@ pub fn flush() {
     #[cfg(not(target_arch = "wasm32"))]
     {
     if let Some(dir) = file.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            eprintln!("Syaa Studio: cannot create settings dir {}: {e}", dir.display());
+        }
     }
     // Atomic + fsynced replace: a kill or power cut mid-write keeps the
     // previous settings file intact instead of a truncated one that the
     // next start would ignore (losing every choice at once).
-    let _ = crate::replace_file::replace_file(&file, text.as_bytes());
+    if let Err(e) = crate::replace_file::replace_file(&file, text.as_bytes()) {
+        // Never silent: a failed write used to lose the dirty flag too, so
+        // theme/setup choices vanished with no trace and no retry.
+        eprintln!("Syaa Studio: cannot save settings to {}: {e}", file.display());
+        let mut s = STORE.write().unwrap();
+        if s.dirty.is_none() {
+            s.dirty = Some(Instant::now());
+        }
+    }
     }
 }
 
@@ -1898,6 +1908,11 @@ pub fn bool_default(key: &str) -> bool {
             | "hide_ai_features"
             | "debug_logging"
             | "setup_done"
+            // Theme markers default OFF (their readers use
+            // resolve_bool_off_default); without these entries set_bool
+            // treated `true` as the default and never stored them.
+            | "ui_theme_chosen"
+            | "ui_theme_migrated_v9"
             | "explorer_increment_names"
             | "keep_mouse_in_app"
             | "virtual_mouse"
@@ -3257,8 +3272,20 @@ mod tests {
         );
         set_addon_ui_theme("rustudio.studio-light");
         assert_eq!(saved("addon_ui_theme"), Some(json!("rustudio.studio-light")));
+        // Regression (v12): the markers must be STORED, not dropped as
+        // "default" by set_bool — when they weren't, the v9 migration in
+        // addons::init ran on every startup and reset light themes.
+        assert!(!bool_default("ui_theme_chosen"));
+        assert!(!bool_default("ui_theme_migrated_v9"));
+        assert_eq!(saved("ui_theme_chosen"), Some(json!(true)));
+        assert_eq!(saved("ui_theme_migrated_v9"), Some(json!(true)));
+        assert!(ui_theme_chosen());
+        assert!(ui_theme_migrated_v9());
         set_addon_ui_theme(DEFAULT_UI_THEME);
         assert_eq!(saved("addon_ui_theme"), None);
+        // Markers survive resetting the theme itself.
+        assert!(ui_theme_chosen());
+        assert!(ui_theme_migrated_v9());
 
         // Script theme, icon pack, font pack, keymap and per-addon toggles.
         assert_eq!(addon_script_theme(), DEFAULT_SCRIPT_THEME);
