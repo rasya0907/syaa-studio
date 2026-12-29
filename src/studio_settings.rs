@@ -938,9 +938,17 @@ mod c {
     #[inline] pub fn success() -> Color32 { theme::success() }
 }
 
-const ROW_H: f32 = 27.0;
-const LIST_ROW_H: f32 = 38.0;
-const FONT: f32 = 12.0;
+// Syaa Studio spacing system (v9.2): generous, consistent breathing room.
+// Rows are full touch targets with a clear gap between them; section
+// headers get a larger gap above; nothing sits flush against an edge.
+const ROW_H: f32 = 42.0;
+const CAT_H: f32 = 40.0;
+const ROW_GAP: f32 = 8.0;
+const SECTION_GAP: f32 = 16.0;
+const LIST_ROW_H: f32 = 48.0;
+const LIST_GAP: f32 = 6.0;
+const DIALOG_PAD: f32 = 14.0;
+const FONT: f32 = 13.0;
 
 #[derive(Default)]
 pub struct Dialog {
@@ -1080,11 +1088,11 @@ impl Dialog {
         p.rect_filled(full, 18.0, c::bg());
 
         // Search bar (Studio: 26 px, the magnifier, "Search...").
-        let sr = Rect::from_min_size(full.min + Vec2::new(10.0, 10.0), Vec2::new(full.width() - 20.0, 34.0));
+        let sr = Rect::from_min_size(full.min + Vec2::new(DIALOG_PAD, DIALOG_PAD), Vec2::new(full.width() - DIALOG_PAD * 2.0, 42.0));
         p.rect_filled(sr, 12.0, c::search());
         p.rect_stroke(sr, 12.0, egui::Stroke::new(1.0, c::divider()), egui::StrokeKind::Inside);
-        rustudio_engine::ti::paint(&p, Rect::from_center_size(Pos2::new(sr.min.x + 15.0, sr.center().y), Vec2::splat(16.0)), "search", c::text_dim());
-        let te = Rect::from_min_max(Pos2::new(sr.min.x + 28.0, sr.min.y + 3.0), Pos2::new(sr.max.x - 26.0, sr.max.y - 3.0));
+        rustudio_engine::ti::paint(&p, Rect::from_center_size(Pos2::new(sr.min.x + 18.0, sr.center().y), Vec2::splat(16.0)), "search", c::text_dim());
+        let te = Rect::from_min_max(Pos2::new(sr.min.x + 34.0, sr.min.y + 4.0), Pos2::new(sr.max.x - 34.0, sr.max.y - 4.0));
         let mut search = self.search.clone();
         ui.put(
             te,
@@ -1096,7 +1104,7 @@ impl Dialog {
                 .text_color(c::text()),
         );
         if !search.is_empty() {
-            let xr = Rect::from_center_size(Pos2::new(sr.max.x - 14.0, sr.center().y), Vec2::splat(14.0));
+            let xr = Rect::from_center_size(Pos2::new(sr.max.x - 18.0, sr.center().y), Vec2::splat(16.0));
             let x = ui.interact(xr, egui::Id::new("studio_settings_search_x"), Sense::click());
             rustudio_engine::ti::paint(&p, xr, "x", if x.hovered() { c::text() } else { c::text_dim() });
             if x.clicked() {
@@ -1124,28 +1132,33 @@ impl Dialog {
             }
         }
 
-        let top = sr.max.y + 8.0;
-        let bottom = full.max.y - 52.0;
+        let top = sr.max.y + 12.0;
+        let bottom = full.max.y - 66.0;
         let list_w = (full.width() * 0.30).clamp(148.0, 260.0).min(full.width() * 0.42).round();
-        // Consistent 10pt dialog padding: the category panel never touches
+        // Consistent dialog padding: the category panel never touches
         // the dialog edge, and row text sits well inside its pill.
-        let list = Rect::from_min_max(Pos2::new(full.min.x + 10.0, top), Pos2::new(full.min.x + 10.0 + list_w, bottom));
+        let list = Rect::from_min_max(Pos2::new(full.min.x + DIALOG_PAD, top), Pos2::new(full.min.x + DIALOG_PAD + list_w, bottom));
         p.rect_filled(list, 14.0, c::list());
+        // Category steps shrink to fit short landscape screens (never
+        // overflow the panel) but keep a visible gap between pills.
+        let n_pages = visible.len().max(1) as f32;
+        let divider_gap = if visible.first() == Some(&RUSTUDIO_PAGE) && visible.len() > 1 { 12.0 } else { 0.0 };
+        let step = ((list.height() - 16.0 - divider_gap) / n_pages).clamp(28.0, LIST_ROW_H + LIST_GAP);
         for (n, &i) in visible.iter().enumerate() {
-            let gap = if n > 0 && visible[0] == RUSTUDIO_PAGE { 9.0 } else { 0.0 };
+            let gap = if n > 0 { divider_gap } else { 0.0 };
             let r = Rect::from_min_size(
-                Pos2::new(list.min.x + 6.0, list.min.y + 6.0 + n as f32 * LIST_ROW_H + gap),
-                Vec2::new(list_w - 12.0, LIST_ROW_H),
+                Pos2::new(list.min.x + 8.0, list.min.y + 8.0 + n as f32 * step + gap),
+                Vec2::new(list_w - 16.0, (step - LIST_GAP).max(22.0)),
             );
             if n == 1 && gap > 0.0 {
-                p.hline(list.min.x + 14.0..=list.max.x - 14.0, r.min.y - gap / 2.0, egui::Stroke::new(1.0, c::divider()));
+                p.hline(list.min.x + 16.0..=list.max.x - 16.0, r.min.y - gap / 2.0 - LIST_GAP / 2.0, egui::Stroke::new(1.0, c::divider()));
             }
             let resp = ui.interact(r, egui::Id::new(("studio_settings_page", i)), Sense::click());
             self.hits.push((Hit::Page(i), r));
             if i == self.page {
-                p.rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 12.0, c::list_sel());
+                p.rect_filled(r, 12.0, c::list_sel());
             } else if resp.hovered() {
-                p.rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 12.0, c::list_hover());
+                p.rect_filled(r, 12.0, c::list_hover());
             }
             let label = match PAGES[i] {
                 "Selection" => rustudio_core::i18n::tr("page_selection"),
@@ -1156,14 +1169,14 @@ impl Dialog {
                 "Rendering" => rustudio_core::i18n::tr("page_rendering"),
                 other => other,
             };
-            p.text(Pos2::new(r.min.x + 14.0, r.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(FONT), c::text());
+            p.text(Pos2::new(r.min.x + 16.0, r.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(FONT), c::text());
             if resp.clicked() && i != self.page {
                 self.page = i;
                 self.editing = None;
             }
         }
 
-        let grid = Rect::from_min_max(Pos2::new(list.max.x + 8.0, top), Pos2::new(full.max.x - 10.0, bottom));
+        let grid = Rect::from_min_max(Pos2::new(list.max.x + 12.0, top), Pos2::new(full.max.x - DIALOG_PAD, bottom));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(grid).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(grid);
         let mut area = egui::ScrollArea::vertical()
@@ -1190,27 +1203,27 @@ impl Dialog {
             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, text, font.clone(), c::text());
             resp.clicked()
         };
-        // Footer: 32pt tall touch targets, tiered radius, 10pt dialog
+        // Footer: 40pt tall touch targets, tiered radius, dialog
         // padding, labels follow the UI language (Indonesian default).
-        let by = full.max.y - 26.0;
+        let by = full.max.y - 34.0;
         let reset_label = rustudio_core::i18n::tr("reset_all");
         let import_label = rustudio_core::i18n::tr("import_studio");
         let close_label = rustudio_core::i18n::tr("close");
         let measure = |ui: &mut egui::Ui, text: &str| {
-            ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), c::text()).size().x) + 28.0
+            ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), c::text()).size().x) + 36.0
         };
         let rw = measure(ui, reset_label);
         let iw = measure(ui, import_label);
-        let cw = measure(ui, close_label).max(84.0);
-        let reset_r = Rect::from_center_size(Pos2::new(full.min.x + 10.0 + rw / 2.0, by), Vec2::new(rw, 32.0));
+        let cw = measure(ui, close_label).max(96.0);
+        let reset_r = Rect::from_center_size(Pos2::new(full.min.x + DIALOG_PAD + rw / 2.0, by), Vec2::new(rw, 40.0));
         if button(ui, reset_r, "studio_settings_reset", reset_label) {
             self.confirm_reset = true;
         }
-        let import_r = Rect::from_center_size(Pos2::new(reset_r.max.x + 8.0 + iw / 2.0, by), Vec2::new(iw, 32.0));
+        let import_r = Rect::from_center_size(Pos2::new(reset_r.max.x + 10.0 + iw / 2.0, by), Vec2::new(iw, 40.0));
         if button(ui, import_r, "studio_settings_import", import_label) {
             self.open_import_studio_requested = true;
         }
-        let close_r = Rect::from_center_size(Pos2::new(full.max.x - 10.0 - cw / 2.0, by), Vec2::new(cw, 32.0));
+        let close_r = Rect::from_center_size(Pos2::new(full.max.x - DIALOG_PAD - cw / 2.0, by), Vec2::new(cw, 40.0));
         self.hits.push((Hit::Close, close_r));
         if button(ui, close_r, "studio_settings_close", close_label) {
             close = true;
@@ -1223,11 +1236,12 @@ impl Dialog {
 
     fn reset_confirm(&mut self, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
-            ui.set_width(320.0);
+            ui.set_width(340.0);
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
             ui.label(egui::RichText::new(rustudio_core::i18n::tr("reset_all")).strong());
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             ui.label(rustudio_core::i18n::tr("reset_confirm_body"));
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button(rustudio_core::i18n::tr("reset_all")).clicked() {
                     reset_all();
@@ -1256,15 +1270,16 @@ impl Dialog {
             .iter()
             .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(DEFS[i].label.to_string(), font.clone(), c::text()).size().x))
             .fold(0.0f32, f32::max);
-        let col = (22.0 + label_w + 8.0).min((w * 0.55).max(120.0));
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let col = (18.0 + label_w + 20.0).min((w * 0.55).max(120.0));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, ROW_GAP);
         let palette = (page == "Script Editor").then(|| crate::script_editor::effective_colors(ui));
         let mut cat = "";
         for &i in &rows {
             let d = &DEFS[i];
             if d.cat != cat {
                 cat = d.cat;
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
+                ui.add_space(SECTION_GAP - ROW_GAP);
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, CAT_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
                 paint_category(ui, r, match cat {
                     "Appearance" => rustudio_core::i18n::tr("cat_appearance"),
@@ -1297,7 +1312,7 @@ impl Dialog {
                         (!s.overrides.is_empty(), s.reset_on_switch)
                     };
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
                         if ui.add_enabled(any, egui::Button::new("Reset Theme Colors")).clicked() {
                             self.editing = None;
                             store().write().unwrap().reset_colors(None);
@@ -1323,7 +1338,7 @@ impl Dialog {
         let d = &DEFS[i];
         let no_effect = !has_effect(d);
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
-        let inner = Rect::from_min_max(r.min, Pos2::new(r.max.x, r.max.y - 1.0));
+        let inner = r;
         let p = ui.painter().clone();
         let row_bg = if no_effect {
             if resp.hovered() { c::row_disabled_hover() } else { c::row_disabled() }
@@ -1332,7 +1347,7 @@ impl Dialog {
         } else {
             c::row()
         };
-        p.rect_filled(inner.shrink2(Vec2::new(2.0, 1.0)), 10.0, row_bg);
+        p.rect_filled(inner, 12.0, row_bg);
         if !rustudio_engine::theme::is_dark() {
             p.hline(inner.x_range(), inner.max.y, egui::Stroke::new(1.0, c::col_divider().gamma_multiply(0.55)));
         }
@@ -1396,10 +1411,10 @@ impl Dialog {
         if d.cat == "Transform Gizmos" {
             let mut child = ui.new_child(
                 egui::UiBuilder::new().id_salt(("gizmo", i))
-                    .max_rect(vr.shrink2(Vec2::new(4.0, 1.0)))
+                    .max_rect(vr.shrink2(Vec2::new(10.0, 4.0)))
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
-            child.spacing_mut().item_spacing.x = 5.0;
+            child.spacing_mut().item_spacing.x = 8.0;
             match v {
                 Val::Num(n) => {
                     let mut percent = n as i32;
@@ -1439,7 +1454,7 @@ impl Dialog {
             }
             (Kind::Enum(_, items), Val::Enum(e)) => {
                 let full_val = shown(d, &v);
-                let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, inner.min.y), Pos2::new(inner.max.x - 2.0, inner.max.y));
+                let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, inner.min.y), Pos2::new(inner.max.x - 12.0, inner.max.y));
                 if paint_elided_text(ui, &p, text_rect, &full_val, &font, tc) {
                     value_tip = Some(full_val);
                 }
@@ -1454,18 +1469,18 @@ impl Dialog {
                     .open_memory(None)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                     .width(width)
-                    .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
+                    .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).corner_radius(14))
                     .show(|ui| {
                         popup_fade(ui, id);
-                        ui.set_width(width - 4.0);
-                        ui.spacing_mut().item_spacing = Vec2::ZERO;
-                        egui::ScrollArea::vertical().max_height(19.0 * 12.0).auto_shrink([false, true]).show(ui, |ui| {
+                        ui.set_width(width - 12.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
+                        egui::ScrollArea::vertical().max_height(36.0 * 9.0).auto_shrink([false, true]).show(ui, |ui| {
                             for (_, n, s) in items.iter() {
-                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
+                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                                 if *n == *e || iresp.hovered() {
-                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if *n == *e { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(2.0, 1.0)), 10.0, if *n == *e { c::list_sel() } else { c::list_hover() });
                                 }
-                                ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
+                                ui.painter().text(Pos2::new(ir.min.x + 12.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
                                     picked = Some(*n);
                                 }
@@ -1478,27 +1493,27 @@ impl Dialog {
             }
             (Kind::ReadOnly, _) => {
                 let full_val = shown(d, &v);
-                let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, inner.min.y), Pos2::new(inner.max.x - 2.0, inner.max.y));
+                let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, inner.min.y), Pos2::new(inner.max.x - 12.0, inner.max.y));
                 if paint_elided_text(ui, &p, text_rect, &full_val, &font, c::text_dim()) {
                     value_tip = Some(full_val);
                 }
             }
             _ => {
                 // Typed values: the text, or a line edit while editing.
-                let mut tx = vx + 3.0;
+                let mut tx = vx + 12.0;
                 if let Val::Color(cv) = &v {
-                    let sw = Rect::from_center_size(Pos2::new(vx + 8.0, r.center().y), Vec2::splat(10.0));
+                    let sw = Rect::from_center_size(Pos2::new(vx + 18.0, r.center().y), Vec2::splat(14.0));
                     p.rect(sw, 1.0, color32(*cv), egui::Stroke::new(1.0, c::divider()), egui::StrokeKind::Outside);
-                    tx = vx + 19.0;
+                    tx = vx + 32.0;
                 }
                 let editing = self.editing.as_ref().is_some_and(|(e, _)| *e == i);
                 if editing {
-                    let er = Rect::from_min_max(Pos2::new(tx - 2.0, inner.min.y + 1.0), Pos2::new(inner.max.x - 2.0, inner.max.y - 1.0));
+                    let er = Rect::from_min_max(Pos2::new(tx - 4.0, inner.min.y + 5.0), Pos2::new(inner.max.x - 8.0, inner.max.y - 5.0));
                     let mut text = self.editing.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
                     let id = egui::Id::new(("studio_settings_edit", i));
                     let te = ui.put(
                         er,
-                        egui::TextEdit::singleline(&mut text).id(id).font(font.clone()).margin(egui::Margin::symmetric(2, 1)),
+                        egui::TextEdit::singleline(&mut text).id(id).font(font.clone()).margin(egui::Margin::symmetric(8, 4)),
                     );
                     if !te.has_focus() && !te.lost_focus() {
                         te.request_focus();
@@ -1517,7 +1532,7 @@ impl Dialog {
                     }
                 } else {
                     let full_val = shown(d, &v);
-                    let text_rect = Rect::from_min_max(Pos2::new(tx, inner.min.y), Pos2::new(inner.max.x - 2.0, inner.max.y));
+                    let text_rect = Rect::from_min_max(Pos2::new(tx, inner.min.y), Pos2::new(inner.max.x - 12.0, inner.max.y));
                     let elided = paint_elided_text(ui, &p, text_rect, &full_val, &font, tc);
                     if elided || matches!(d.kind, Kind::Dir) {
                         value_tip = Some(full_val);
@@ -1550,7 +1565,7 @@ impl Dialog {
 
 // ------------------------------------------------------------------ the rustudio page
 
-const DESC_FONT: f32 = 11.0;
+const DESC_FONT: f32 = 11.5;
 
 impl Dialog {
     /// rustudio's own options (crates/rustudio-core/src/rustudio_settings.rs): the grid's look,
@@ -1591,13 +1606,13 @@ impl Dialog {
             // Small lockup only — no big banner (syaa 2026-12-29).
             ui.horizontal(|ui| {
                 crate::icons::logo(ui, 34.0);
-                ui.add_space(8.0);
+                ui.add_space(12.0);
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("Syaa Studio").size(15.0).strong().color(c::text()));
                     ui.label(egui::RichText::new("Powered by Syaa Hub").size(11.0).color(c::text_dim()));
                 });
             });
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             let banner_w = w.min(220.0);
             let (rule, _) = ui.allocate_exact_size(Vec2::new(banner_w, 3.0), Sense::hover());
             let rp = ui.painter();
@@ -1614,14 +1629,15 @@ impl Dialog {
             .iter()
             .map(|&i| ui.fonts_mut(|f| f.layout_no_wrap(OPTS[i].label.to_string(), font.clone(), c::text()).size().x))
             .fold(0.0f32, f32::max);
-        let col = (22.0 + label_w + 8.0).min((w * 0.55).max(120.0));
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let col = (18.0 + label_w + 20.0).min((w * 0.55).max(120.0));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, ROW_GAP);
         let mut cat = "";
         for &i in &rows {
             let o = &OPTS[i];
             if o.cat != cat {
                 cat = o.cat;
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
+                ui.add_space(SECTION_GAP - ROW_GAP);
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, CAT_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
                 paint_category(ui, r, match cat {
                     "Appearance" => rustudio_core::i18n::tr("cat_appearance"),
@@ -1702,11 +1718,11 @@ impl Dialog {
                 note = format!("{reason} {note}");
             }
             let galley = ui.fonts_mut(|f| {
-                f.layout(note, FontId::proportional(DESC_FONT), c::text_dim(), (w - 22.0 - 8.0).max(80.0))
+                f.layout(note, FontId::proportional(DESC_FONT), c::text_dim(), (w - 18.0 - 16.0).max(80.0))
             });
-            let h = ROW_H + galley.size().y + 5.0;
+            let h = ROW_H + galley.size().y + 14.0;
             let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-            let inner = Rect::from_min_max(r.min, Pos2::new(r.max.x, r.max.y - 1.0));
+            let inner = r;
             let p = ui.painter().clone();
             let row_bg = if disabled {
                 if resp.hovered() { c::row_disabled_hover() } else { c::row_disabled() }
@@ -1715,7 +1731,7 @@ impl Dialog {
             } else {
                 c::row()
             };
-            p.rect_filled(inner.shrink2(Vec2::new(2.0, 1.0)), 10.0, row_bg);
+            p.rect_filled(inner, 12.0, row_bg);
             if !rustudio_engine::theme::is_dark() {
                 p.hline(inner.x_range(), inner.max.y, egui::Stroke::new(1.0, c::col_divider().gamma_multiply(0.55)));
             }
@@ -1726,9 +1742,9 @@ impl Dialog {
             if paint_setting_label(ui, top, col, o.label, &font, tc, rs::restart_pending(o), matches!(o.kind, OptKind::Bool)) {
                 resp.on_hover_text(o.label);
             }
-            p.galley(Pos2::new(r.min.x + 22.0, top.max.y + 1.0), galley, c::text_dim());
+            p.galley(Pos2::new(r.min.x + 18.0, top.max.y + 2.0), galley, c::text_dim());
             let vx = r.min.x + col;
-            let vr = Rect::from_min_max(Pos2::new(vx, top.min.y), Pos2::new(top.max.x, top.max.y - 1.0));
+            let vr = Rect::from_min_max(Pos2::new(vx, top.min.y), top.max);
             let vresp = ui.interact(
                 vr,
                 egui::Id::new(("rustudio_option_value", i)),
@@ -1774,10 +1790,10 @@ impl Dialog {
                     let mut reset = false;
                     let mut child = ui.new_child(
                         egui::UiBuilder::new()
-                            .max_rect(vr.shrink2(Vec2::new(4.0, 1.0)))
+                            .max_rect(vr.shrink2(Vec2::new(10.0, 4.0)))
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
-                    child.spacing_mut().item_spacing.x = 6.0;
+                    child.spacing_mut().item_spacing.x = 8.0;
                     let reset_w = if !is_default && !disabled { 42.0 } else { 0.0 };
                     let slider_w = (child.available_width() - 64.0 - reset_w).clamp(60.0, 180.0);
                     child.spacing_mut().slider_width = slider_w;
@@ -1818,10 +1834,10 @@ impl Dialog {
                     let mut val = current;
                     let mut child = ui.new_child(
                         egui::UiBuilder::new()
-                            .max_rect(vr.shrink2(Vec2::new(4.0, 1.0)))
+                            .max_rect(vr.shrink2(Vec2::new(10.0, 4.0)))
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
-                    child.spacing_mut().item_spacing.x = 6.0;
+                    child.spacing_mut().item_spacing.x = 8.0;
                     let slider_w = (child.available_width() - 64.0).clamp(60.0, 180.0);
                     child.spacing_mut().slider_width = slider_w;
                     let slider = egui::Slider::new(&mut val, min..=max)
@@ -1835,7 +1851,7 @@ impl Dialog {
                 (OptKind::Action { button }, Shown::Action) => {
                     let mut child = ui.new_child(
                         egui::UiBuilder::new()
-                            .max_rect(vr.shrink2(Vec2::new(4.0, 1.0)))
+                            .max_rect(vr.shrink2(Vec2::new(10.0, 4.0)))
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     );
                     if child
@@ -1867,7 +1883,7 @@ impl Dialog {
                                 .id(egui::Id::new(("rustudio_option_edit", i)))
                                 .hint_text("FPS (empty: Display refresh)")
                                 .font(font.clone())
-                                .margin(egui::Margin::symmetric(2, 1)),
+                                .margin(egui::Margin::symmetric(8, 4)),
                         );
                         if !te.has_focus() && !te.lost_focus() {
                             te.request_focus();
@@ -1893,7 +1909,7 @@ impl Dialog {
                             rs::FpsLimit::Unlimited => "Unlimited".to_string(),
                             rs::FpsLimit::Cap(f) => format!("{} FPS", fmt(f)),
                         };
-                        p.text(Pos2::new(vx + 3.0, top.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), tc);
+                        p.text(Pos2::new(vx + 12.0, top.center().y), egui::Align2::LEFT_CENTER, label, font.clone(), tc);
                         let on_arrow = ui.input(|inp| inp.pointer.interact_pos()).is_some_and(|q| arrow.contains(q));
                         if vresp.clicked() && !on_arrow && !disabled {
                             let initial = match current {
@@ -1915,18 +1931,18 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).corner_radius(14))
                         .show(|ui| {
                             popup_fade(ui, id);
-                            ui.set_width(width - 4.0);
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.set_width(width - 12.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
                             for (n, (v, s)) in items.iter().enumerate() {
                                 let sel = rs::parse_fps_limit(v) == Some(current);
-                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
+                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(2.0, 1.0)), 10.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
-                                ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
+                                ui.painter().text(Pos2::new(ir.min.x + 12.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
                                     picked = Some(n);
                                 }
@@ -1939,7 +1955,7 @@ impl Dialog {
                 }
                 (OptKind::Choice(items), Shown::Choice(sel)) => {
                     let text = items.get(sel).map(|x| x.1).unwrap_or("");
-                    let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, top.min.y), Pos2::new(top.max.x - 2.0, top.max.y));
+                    let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, top.min.y), Pos2::new(top.max.x - 12.0, top.max.y));
                     if paint_elided_text(ui, &p, text_rect, text, &font, tc) {
                         vresp.clone().on_hover_text(text);
                     }
@@ -1954,17 +1970,17 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).corner_radius(14))
                         .show(|ui| {
                             popup_fade(ui, id);
-                            ui.set_width(width - 4.0);
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.set_width(width - 12.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
                             for (n, (_, s)) in items.iter().enumerate() {
-                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
+                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                                 if n == sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if n == sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(2.0, 1.0)), 10.0, if n == sel { c::list_sel() } else { c::list_hover() });
                                 }
-                                ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
+                                ui.painter().text(Pos2::new(ir.min.x + 12.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
                                     picked = Some(n);
                                 }
@@ -2002,7 +2018,7 @@ impl Dialog {
                         Pos2::new(top.max.x - 20.0, top.min.y + 1.0),
                         Pos2::new(top.max.x - 2.0, top.max.y - 2.0),
                     );
-                    let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, top.min.y), Pos2::new(arrow.min.x - 2.0, top.max.y));
+                    let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, top.min.y), Pos2::new(arrow.min.x - 6.0, top.max.y));
                     if paint_elided_text(ui, &p, text_rect, &label, &font, tc) {
                         vresp.clone().on_hover_text(&label);
                     }
@@ -2023,20 +2039,20 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).corner_radius(14))
                         .show(|ui| {
                             popup_fade(ui, id);
-                            ui.set_width(width - 4.0);
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.set_width(width - 12.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
                             for (tid, name, app) in &choices {
                                 let sel = *tid == current_id;
-                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
+                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(2.0, 1.0)), 10.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 let item_label = format!("{name} ({})", app.label());
                                 ui.painter().text(
-                                    Pos2::new(ir.min.x + 6.0, ir.center().y),
+                                    Pos2::new(ir.min.x + 12.0, ir.center().y),
                                     egui::Align2::LEFT_CENTER,
                                     item_label,
                                     FontId::proportional(FONT),
@@ -2075,7 +2091,7 @@ impl Dialog {
                         Pos2::new(top.max.x - 20.0, top.min.y + 1.0),
                         Pos2::new(top.max.x - 2.0, top.max.y - 2.0),
                     );
-                    let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, top.min.y), Pos2::new(arrow.min.x - 2.0, top.max.y));
+                    let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, top.min.y), Pos2::new(arrow.min.x - 6.0, top.max.y));
                     if paint_elided_text(ui, &p, text_rect, &label, &font, tc) {
                         vresp.clone().on_hover_text(&label);
                     }
@@ -2096,19 +2112,19 @@ impl Dialog {
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
                         .width(width)
-                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(2)).corner_radius(12))
+                        .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(6)).corner_radius(14))
                         .show(|ui| {
                             popup_fade(ui, id);
-                            ui.set_width(width - 4.0);
-                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.set_width(width - 12.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0);
                             for (cid, name) in &choices {
                                 let sel = *cid == current_id;
-                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
+                                let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(2.0, 1.0)), 10.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 ui.painter().text(
-                                    Pos2::new(ir.min.x + 6.0, ir.center().y),
+                                    Pos2::new(ir.min.x + 12.0, ir.center().y),
                                     egui::Align2::LEFT_CENTER,
                                     name,
                                     FontId::proportional(FONT),
@@ -2142,7 +2158,7 @@ impl Dialog {
                             egui::TextEdit::singleline(&mut text)
                                 .id(egui::Id::new(("rustudio_option_edit", i)))
                                 .font(font.clone())
-                                .margin(egui::Margin::symmetric(2, 1)),
+                                .margin(egui::Margin::symmetric(8, 4)),
                         );
                         if !te.has_focus() && !te.lost_focus() {
                             te.request_focus();
@@ -2159,7 +2175,7 @@ impl Dialog {
                         }
                     } else {
                         let (t, col_c) = if path.is_empty() { ("(off)".to_string(), c::text_dim()) } else { (path.clone(), tc) };
-                        let text_rect = Rect::from_min_max(Pos2::new(vx + 3.0, top.min.y), Pos2::new(top.max.x - 2.0, top.max.y));
+                        let text_rect = Rect::from_min_max(Pos2::new(vx + 12.0, top.min.y), Pos2::new(top.max.x - 12.0, top.max.y));
                         let elided = paint_elided_text(ui, &p, text_rect, &t, &font, col_c);
                         if !path.is_empty() && elided {
                             vresp.clone().on_hover_text(&path);
@@ -2185,10 +2201,10 @@ impl Dialog {
             .fill(c::row())
             .stroke(egui::Stroke::new(1.0, c::accent().gamma_multiply(0.45)))
             .corner_radius(14)
-            .inner_margin(egui::Margin { left: 14, right: 12, top: 10, bottom: 12 });
+            .inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 });
         frame.show(ui, |ui| {
-            ui.set_width((w - 28.0).max(160.0));
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            ui.set_width((w - 34.0).max(160.0));
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
             ui.label(
                 egui::RichText::new(rustudio_core::i18n::tr("choose_theme"))
                     .size(DESC_FONT)
@@ -2208,12 +2224,12 @@ impl Dialog {
                             if selected { sw.accent } else { sw.panel },
                         ))
                         .corner_radius(12)
-                        .inner_margin(egui::Margin::symmetric(10, 8));
+                        .inner_margin(egui::Margin::symmetric(12, 11));
                     let press_id = ui.id().with(("theme_swatch", &sw.id));
                     let resp = frame
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
+                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
                                 for dot in [sw.panel, sw.accent, sw.text] {
                                     let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
                                     ui.painter().circle_filled(r.center(), 6.0, dot);
@@ -2223,7 +2239,7 @@ impl Dialog {
                                         egui::Stroke::new(0.75, sw.text.gamma_multiply(0.35)),
                                     );
                                 }
-                                ui.add_space(4.0);
+                                ui.add_space(6.0);
                                 ui.label(
                                     egui::RichText::new(format!("{} ({})", sw.name, sw.appearance.label()))
                                         .size(DESC_FONT)
@@ -2281,7 +2297,7 @@ impl Dialog {
         let frame = egui::Frame::new()
             .fill(c::row())
             .corner_radius(12)
-            .inner_margin(egui::Margin { left: 22, right: 10, top: 6, bottom: 8 });
+            .inner_margin(egui::Margin { left: 18, right: 16, top: 12, bottom: 14 });
         #[cfg(target_arch = "wasm32")]
         {
             if let Some((_, at)) = &self.web_debug_feedback {
@@ -2301,8 +2317,8 @@ impl Dialog {
             let mut open_modal = false;
 
             frame.show(ui, |ui| {
-                ui.set_width((w - 32.0).max(160.0));
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                ui.set_width((w - 34.0).max(160.0));
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Tag / Username:").size(FONT).color(c::text()));
                     let te = ui.add(
@@ -2391,8 +2407,8 @@ impl Dialog {
         #[cfg(not(target_arch = "wasm32"))]
         {
             frame.show(ui, |ui| {
-                ui.set_width((w - 32.0).max(160.0));
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                ui.set_width((w - 34.0).max(160.0));
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
                 ui.horizontal(|ui| {
                     if ui.small_button("Send Debug Report…").clicked() {
                         self.open_debug_report_requested = true;
@@ -2441,7 +2457,7 @@ fn elide_text(ui: &egui::Ui, text: &str, font: &FontId, color: Color32, max_w: f
 }
 
 fn setting_checkbox(row: Rect, col: f32) -> Rect {
-    Rect::from_center_size(Pos2::new(row.left() + col + 10.0, row.center().y), Vec2::splat(15.0))
+    Rect::from_center_size(Pos2::new(row.left() + col + 18.0, row.center().y), Vec2::splat(19.0))
 }
 
 fn paint_setting_label(
@@ -2450,8 +2466,8 @@ fn paint_setting_label(
 ) -> bool {
     let p = ui.painter();
     let mut rect = row;
-    rect.min.x += 22.0;
-    rect.max.x = row.left() + col - 4.0;
+    rect.min.x += 18.0;
+    rect.max.x = row.left() + col - 12.0;
     if restart && checkbox {
         let pos = setting_checkbox(row, col).right_center() + Vec2::new(8.0, 0.0);
         p.text(pos, egui::Align2::LEFT_CENTER, "Restart", font.clone(), c::warn());
@@ -2520,11 +2536,11 @@ fn paint_category(ui: &egui::Ui, r: Rect, cat: &str, open: bool) {
     // Syaa Studio category band: soft accent wash + royal-blue edge bar.
     p.rect_filled(r, egui::CornerRadius::same(8), c::accent().gamma_multiply(0.16));
     let bar = Rect::from_min_max(
-        Pos2::new(r.min.x, r.min.y + 4.0),
-        Pos2::new(r.min.x + 3.5, r.max.y - 4.0),
+        Pos2::new(r.min.x, r.min.y + 6.0),
+        Pos2::new(r.min.x + 3.5, r.max.y - 6.0),
     );
     p.rect_filled(bar, egui::CornerRadius::same(2), c::accent());
-    let tri = Rect::from_center_size(Pos2::new(r.min.x + 9.0, r.center().y), Vec2::splat(12.0));
+    let tri = Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(13.0));
     rustudio_engine::ti::paint(p, tri, if open { "caret-down-filled" } else { "caret-right-filled" }, c::text());
     let mut job = egui::text::LayoutJob::default();
     job.append(
@@ -2538,7 +2554,7 @@ fn paint_category(ui: &egui::Ui, r: Rect, cat: &str, open: bool) {
         },
     );
     let g = ui.fonts_mut(|f| f.layout_job(job));
-    p.galley(Pos2::new(r.min.x + 22.0, r.center().y - g.size().y / 2.0), g, c::text());
+    p.galley(Pos2::new(r.min.x + 28.0, r.center().y - g.size().y / 2.0), g, c::text());
 }
 
 // ------------------------------------------------------------------ Luau (settings())
