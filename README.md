@@ -119,6 +119,35 @@ Jaga token tetap rahasia: jangan tempel token ke chat publik, dan regenerate
 kalau pernah terekspos. Relay saat ini masih memakai relay upstream;
 relay milik Syaa Hub menyusul.
 
+### Permission MCP: AI tahu batasannya
+
+Kamu yang menentukan AI boleh apa, di panel **MCP > Permissions**. Ada
+preset cepat, dan toggle per grup untuk campuran kustom:
+
+| Preset | Read | Edit | Play | Places | Live | Konfirmasi |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Hanya Lihat** (`view_only`) | ✅ | — | — | — | — | Setiap perubahan |
+| **Edit Aman** (`safe_edit`) | ✅ | ✅ | ✅ | — | — | Setiap perubahan |
+| **Full kecuali Live** (`full_except_live`, default) | ✅ | ✅ | ✅ | ✅ | — | Tulis Live |
+| **Full** (`full`) | ✅ | ✅ | ✅ | ✅ | ✅ | Tulis Live |
+
+| Grup | Isinya | Default |
+| --- | --- | --- |
+| **Read** — Lihat place | Pohon Explorer, properties, source script, Output, screenshot, profiler, status Team Create | Nyala |
+| **Edit** — Edit place | Properties, script, instance, Luau di DataModel edit, project/model, plugin, undo | Nyala |
+| **Play** — Play & input | Play / Run / Stop, Luau di Play, tombol/klik, kamera | Nyala |
+| **Places** — Buka & simpan place | Buka file/place Roblox/Team Create, simpan salinan, upload asset, kelola badge | Nyala |
+| **Live** — Tulis Live Team Create | Edit yang langsung terlihat semua kolaborator, commit/buang draft script | **Mati** |
+
+AI membaca batasan aktifnya sendiri: `session_info` mengembalikan
+`mcp.permissions` berisi preset aktif (atau `custom`), tiap grup
+nyala/mati + deskripsinya, kebijakan konfirmasi, dan cara mengubahnya.
+Kalau AI memanggil tool dari grup yang mati, error-nya menyebut permission
+yang kurang dan panel tempat mengaktifkannya — AI diminta tidak mengulang
+sebelum kamu mengaktifkannya. Live sengaja mati secara default dan hanya
+nyala lewat preset Full atau switch Live sendiri; bahkan preset Full tetap
+meminta konfirmasi sebelum menulis ke Live Team Create.
+
 ## Install APK (Android)
 
 1. Buka tab **Actions** repo ini, pilih workflow **Android APK**, run

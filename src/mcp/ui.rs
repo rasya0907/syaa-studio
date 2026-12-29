@@ -16,7 +16,7 @@ use rustudio_engine::theme;
 use super::clip_text;
 #[cfg(not(target_arch = "wasm32"))]
 use super::settings::DEFAULT_PORT;
-use super::settings::{Confirm, Group};
+use super::settings::{Confirm, Group, Preset};
 use crate::app::Editor;
 
 const SIDEBAR_WIDTH: f32 = 192.0;
@@ -933,21 +933,79 @@ impl Editor {
     fn mcp_permissions_ui(&mut self, ui: &mut egui::Ui, narrow: bool) {
         let mut changed = false;
         let touch_sized = mcp_touch_sized(narrow);
+        // Bilingual panel: Bahasa Indonesia by default, English when the
+        // person's language setting is English (Settings > Appearance).
+        let id_lang = rustudio_core::i18n::language_id() != "en";
 
-        section_heading(ui, "Allowed Tool Groups");
+        section_heading(ui, if id_lang { "Preset Permission (Permission Presets)" } else { "Permission Presets" });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(if id_lang {
+                "Preset mengatur grup tool + konfirmasi sekaligus. AI membaca batasan aktif ini lewat session_info."
+            } else {
+                "A preset sets the tool groups and confirmation policy together. The agent reads these active limits via session_info."
+            })
+            .size(12.0)
+            .color(theme::text_dim()),
+        );
+        ui.add_space(8.0);
+        let active_preset = self.mcp.settings.groups.matching_preset();
+        ui.horizontal_wrapped(|ui| {
+            for preset in Preset::ALL {
+                let label = if id_lang { preset.label_id() } else { preset.label() };
+                let text = if active_preset == Some(preset) {
+                    RichText::new(label).size(12.5).strong().color(Color32::WHITE)
+                } else {
+                    RichText::new(label).size(12.5).color(theme::text())
+                };
+                if ui.selectable_label(active_preset == Some(preset), text).clicked() {
+                    self.mcp.settings.groups = preset.groups();
+                    self.mcp.settings.confirm = preset.confirm();
+                    changed = true;
+                }
+            }
+            if active_preset.is_none() {
+                ui.label(RichText::new(if id_lang { "Kustom" } else { "Custom" }).size(12.5).color(theme::warn()));
+            }
+        });
+        if active_preset == Some(Preset::Full) || self.mcp.settings.groups.live {
+            ui.add_space(6.0);
+            warning_banner(
+                ui,
+                if id_lang {
+                    "Live aktif: edit AI langsung terlihat semua kolaborator Team Create. Matikan grup Live kalau tidak perlu."
+                } else {
+                    "Live is on: agent edits reach every Team Create collaborator. Turn the Live group off when you do not need it."
+                },
+            );
+        }
+
+        ui.add_space(14.0);
+        section_divider(ui);
+        ui.add_space(12.0);
+
+        section_heading(ui, if id_lang { "Grup Tool yang Diizinkan (Allowed Tool Groups)" } else { "Allowed Tool Groups" });
         ui.add_space(10.0);
         for (i, g) in Group::ALL.iter().copied().enumerate() {
             if i > 0 {
                 ui.add_space(8.0);
             }
             let on = self.mcp.settings.groups.get_mut(g);
-            let label = g.label();
-            let hint = g.hint();
+            let label = if id_lang { g.label_id() } else { g.label() };
+            let hint = if id_lang { g.hint_id() } else { g.hint() };
             setting_row(ui, narrow, label, |ui| {
                 changed |= toggle_row(ui, on, Some(hint), touch_sized);
+                ui.label(RichText::new(hint).size(11.5).color(theme::text_dim()));
                 if g == Group::Live && *on {
                     ui.add_space(4.0);
-                    warning_banner(ui, "Edits replicate to all Team Create collaborators.");
+                    warning_banner(
+                        ui,
+                        if id_lang {
+                            "Edit langsung tereplikasi ke semua kolaborator Team Create."
+                        } else {
+                            "Edits replicate to all Team Create collaborators."
+                        },
+                    );
                 }
             });
         }
@@ -956,16 +1014,16 @@ impl Editor {
         section_divider(ui);
         ui.add_space(12.0);
 
-        section_heading(ui, "Confirmation Prompt");
+        section_heading(ui, if id_lang { "Konfirmasi (Confirmation Prompt)" } else { "Confirmation Prompt" });
         ui.add_space(8.0);
-        setting_row(ui, narrow, "Ask Before", |ui| {
+        setting_row(ui, narrow, if id_lang { "Tanya Dulu (Ask Before)" } else { "Ask Before" }, |ui| {
             for c in [Confirm::Never, Confirm::Live, Confirm::Writes] {
                 let selected = self.mcp.settings.confirm == c;
                 changed |= ui
                     .radio_value(
                         &mut self.mcp.settings.confirm,
                         c,
-                        RichText::new(c.label()).size(13.0).color(if selected { Color32::WHITE } else { theme::text() }),
+                        RichText::new(if id_lang { c.label_id() } else { c.label() }).size(13.0).color(if selected { Color32::WHITE } else { theme::text() }),
                     )
                     .changed();
                 ui.add_space(2.0);

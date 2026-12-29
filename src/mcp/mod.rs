@@ -921,7 +921,14 @@ impl crate::app::Editor {
     fn mcp_gate(&self, job: &Job) -> Result<bool, String> {
         let def = tools::find(&job.tool).ok_or_else(|| format!("Unknown tool {}", job.tool))?;
         let s = &self.mcp.settings;
-        let off = |g: Group| format!("The \"{}\" tool group is off in this Syaa Studio window (top bar > MCP > Allowed tools).", g.label());
+        let off = |g: Group| {
+            format!(
+                "Permission denied: the \"{}\" ({}) MCP permission group is off in this Syaa Studio window, so {} is not allowed. Ask the person to enable it in top bar > MCP > Permissions (or pick a preset there); session_info lists the active permissions. Do not retry until it is enabled.",
+                g.label(),
+                g.key(),
+                g.hint()
+            )
+        };
         if !s.groups.allows(def.group) {
             return Err(off(def.group));
         }
@@ -935,7 +942,7 @@ impl crate::app::Editor {
         let live_write = live && (def.doc_write || (def.name == "run_luau" && !luau_play) || def.name == "apply_project" || def.name == "ui_action" || def.name == "load_plugin" || def.name == "reload_plugin");
         if live_write && !s.groups.live {
             return Err(format!(
-                "The open place is a live Team Create session: this call could change it for every collaborator, and \"{}\" is off (top bar > MCP > Allowed tools).",
+                "Permission denied: the open place is a live Team Create session, so this call could change it for every collaborator, and the \"{}\" (live) MCP permission group is off. Ask the person to enable it in top bar > MCP > Permissions; session_info lists the active permissions. Do not retry until it is enabled.",
                 Group::Live.label()
             ));
         }

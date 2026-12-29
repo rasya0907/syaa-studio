@@ -56,6 +56,27 @@ impl Group {
         }
     }
 
+    /// Indonesian label for the Syaa Studio panel (Bahasa default).
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Group::Read => "Lihat place (Read)",
+            Group::Edit => "Edit place (Edit)",
+            Group::Play => "Play & input (Play)",
+            Group::Places => "Buka & simpan place (Places)",
+            Group::Live => "Tulis Live Team Create (Live)",
+        }
+    }
+
+    pub fn hint_id(self) -> &'static str {
+        match self {
+            Group::Read => "Pohon Explorer, properties, source script, Output, screenshot, profiler, status Team Create, info badge Roblox",
+            Group::Edit => "Properties, script, instance, Luau di DataModel edit, folder project dan model, plugin, undo",
+            Group::Play => "Play / Run / Stop, Luau di server/client Play, tombol dan klik, kamera",
+            Group::Places => "Buka file place, place Roblox, atau sesi Team Create; simpan salinan ke file; upload asset dan kelola badge di Roblox",
+            Group::Live => "Edit saat place terbuka adalah sesi Live Team Create langsung terlihat semua kolaborator; commit dan buang draft script",
+        }
+    }
+
     pub fn hint(self) -> &'static str {
         match self {
             Group::Read => "Explorer tree, properties, script source, Output, screenshots, profiler captures, Team Create status, Roblox badge info",
@@ -80,11 +101,92 @@ pub enum Confirm {
 }
 
 impl Confirm {
+    pub fn key(self) -> &'static str {
+        match self {
+            Confirm::Never => "never",
+            Confirm::Live => "live",
+            Confirm::Writes => "writes",
+        }
+    }
+
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Confirm::Never => "Tidak pernah",
+            Confirm::Live => "Tulis Live Team Create",
+            Confirm::Writes => "Setiap perubahan",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Confirm::Never => "Never",
             Confirm::Live => "Live Team Create writes",
             Confirm::Writes => "Every write",
+        }
+    }
+}
+
+/// Quick permission presets in the MCP panel. A preset only sets the tool
+/// groups (and a safe confirmation policy); the per-group switches stay the
+/// source of truth, so a custom mix simply matches no preset. Live is only
+/// ever turned on by the explicit Full preset or its own switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    /// Read only: the agent can look, never change anything.
+    ViewOnly,
+    /// Read + Edit + Play; no opening/saving places, no Live writes.
+    SafeEdit,
+    /// Everything except Live Team Create writes (the default mix).
+    FullExceptLive,
+    /// Everything, including Live Team Create writes.
+    Full,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 4] = [Preset::ViewOnly, Preset::SafeEdit, Preset::FullExceptLive, Preset::Full];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Preset::ViewOnly => "view_only",
+            Preset::SafeEdit => "safe_edit",
+            Preset::FullExceptLive => "full_except_live",
+            Preset::Full => "full",
+        }
+    }
+
+    pub fn label_id(self) -> &'static str {
+        match self {
+            Preset::ViewOnly => "Hanya Lihat",
+            Preset::SafeEdit => "Edit Aman",
+            Preset::FullExceptLive => "Full kecuali Live",
+            Preset::Full => "Full",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Preset::ViewOnly => "View only",
+            Preset::SafeEdit => "Safe edit",
+            Preset::FullExceptLive => "Full except Live",
+            Preset::Full => "Full",
+        }
+    }
+
+    pub fn groups(self) -> Groups {
+        match self {
+            Preset::ViewOnly => Groups { read: true, edit: false, play: false, places: false, live: false },
+            Preset::SafeEdit => Groups { read: true, edit: true, play: true, places: false, live: false },
+            Preset::FullExceptLive => Groups::default(),
+            Preset::Full => Groups { read: true, edit: true, play: true, places: true, live: true },
+        }
+    }
+
+    /// Confirmation policy a preset applies. Never `Never`: even Full keeps
+    /// asking before Live Team Create writes.
+    pub fn confirm(self) -> Confirm {
+        match self {
+            Preset::ViewOnly | Preset::SafeEdit => Confirm::Writes,
+            Preset::FullExceptLive | Preset::Full => Confirm::Live,
         }
     }
 }
@@ -115,6 +217,12 @@ impl Groups {
             Group::Places => self.places,
             Group::Live => self.live,
         }
+    }
+
+    /// The preset this mix matches exactly, if any (for the panel and for
+    /// telling the agent its limits in `session_info`).
+    pub fn matching_preset(&self) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| p.groups() == *self)
     }
 
     pub fn get_mut(&mut self, g: Group) -> &mut bool {
@@ -343,6 +451,21 @@ mod tests {
         assert_eq!(s.confirm, Confirm::Live);
         assert_eq!(s.token.len(), 32);
         assert_ne!(s.token, new_token());
+    }
+
+    #[test]
+    fn presets_are_safe_and_match_their_mix() {
+        for p in Preset::ALL {
+            assert_eq!(p.groups().matching_preset(), Some(p));
+            assert_ne!(p.confirm(), Confirm::Never);
+            if p != Preset::Full {
+                assert!(!p.groups().live, "{} must keep Live off", p.key());
+            }
+        }
+        assert_eq!(Groups::default().matching_preset(), Some(Preset::FullExceptLive));
+        assert!(!Preset::ViewOnly.groups().edit);
+        let custom = Groups { read: true, edit: false, play: true, places: false, live: false };
+        assert_eq!(custom.matching_preset(), None);
     }
 
     #[test]

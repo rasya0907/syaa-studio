@@ -285,6 +285,35 @@ impl Editor {
         #[cfg(target_arch = "wasm32")]
         let others: Vec<J> = Vec::new();
         let groups: Vec<&str> = super::settings::Group::ALL.iter().filter(|g| self.mcp.settings.groups.allows(**g)).map(|g| g.key()).collect();
+        // The agent's limits, in full: which permission groups are on, what
+        // each one covers, the active preset and confirmation policy, and
+        // where the person changes them. No token is ever included.
+        let permissions = {
+            let st = &self.mcp.settings;
+            let mut map = serde_json::Map::new();
+            for g in super::settings::Group::ALL {
+                map.insert(
+                    g.key().to_string(),
+                    json!({
+                        "enabled": st.groups.allows(g),
+                        "label": g.label(),
+                        "description": g.hint(),
+                    }),
+                );
+            }
+            json!({
+                "preset": st.groups.matching_preset().map(|p| p.key()).unwrap_or("custom"),
+                "groups": map,
+                "confirm": st.confirm.key(),
+                "confirm_meaning": match st.confirm {
+                    super::settings::Confirm::Never => "Calls run without asking the person.",
+                    super::settings::Confirm::Live => "Writes to a live Team Create place ask the person first.",
+                    super::settings::Confirm::Writes => "Every call that changes something asks the person first.",
+                },
+                "how_to_change": "The person controls these in Syaa Studio: top bar > MCP > Permissions (presets: view_only, safe_edit, full_except_live, full; or per-group switches). A call in a disabled group fails and names the missing permission; do not retry it until the person enables it.",
+                "live_warning": "The live group is off by default: while it is off, edits to a live Team Create place are refused so collaborators are not affected.",
+            })
+        };
         let live = self.mcp_live_activity().map(|l| if l.joined { "connected" } else { "joining" });
         #[cfg(not(target_arch = "wasm32"))]
         let project = self.project.as_ref().map(|p| p.file.display().to_string());
@@ -322,7 +351,7 @@ impl Editor {
             "can_undo": doc.can_undo(),
             "instances": doc.dom.descendants().count(),
             "game_name": doc.dom.get_by_ref(doc.dom.root_ref()).map(|i| i.name.clone()),
-            "mcp": { "url": self.mcp.url(), "groups": groups, "confirm": format!("{:?}", self.mcp.settings.confirm).to_lowercase() },
+            "mcp": { "url": self.mcp.url(), "groups": groups, "confirm": self.mcp.settings.confirm.key(), "permissions": permissions },
             "other_windows": others,
         }))
     }
