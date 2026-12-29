@@ -45,19 +45,9 @@ fn id_lang() -> bool {
     rustudio_core::i18n::language_id() != "en"
 }
 
-/// 180 ms ease-out entrance fade for the panel (same recipe as the Settings
-/// popup_fade): resets when the panel closes, never blocks input, repaints
-/// only while animating.
-fn panel_fade(_ctx: &egui::Context) -> f32 {
-    // v10: opaque immediately (old fade reset every 1s -> blink + ghost).
-    1.0
-}
-
-/// 160 ms fade whenever the active tab changes.
-fn tab_fade(_ctx: &egui::Context, _tab: Tab) -> f32 {
-    // v10: opaque immediately; translucent tab content ghosted on switch.
-    1.0
-}
+// v10.2 anti-flicker: NO entrance/tab fade at all. The old timestamp fade
+// reset every ~1 s (blink + ghost); v10 made it return 1.0, v10.2 deletes
+// the mechanism so the panel is opaque from the first frame, always.
 
 /// Temp-data key (`Vec<egui::Rect>`) storing non-scrollable MCP dialog chrome
 /// rects (top tab bar / sidebar + bottom footer containing `Copy URL` / `Done`)
@@ -456,7 +446,6 @@ impl Editor {
             };
 
             win.show(ctx, |ui| {
-                ui.multiply_opacity(panel_fade(ui.ctx()));
                 let full = ui.available_rect_before_wrap();
                 let min_w = if narrow { full.width().max(240.0) } else { full.width().max(640.0) };
                 let min_h = if narrow { full.height().max(180.0) } else { full.height().max(390.0) };
@@ -477,7 +466,7 @@ impl Editor {
 
                 if narrow {
                     // Compact top tab strip for narrow / mobile screens (portrait & landscape)
-                    let tab_bar_h = 42.0;
+                    let tab_bar_h = 48.0;
                     let tab_rect = Rect::from_min_size(full.min, Vec2::new(full.width(), tab_bar_h));
                     no_scroll_rects.push(tab_rect);
                     let tab_sep = Rect::from_min_size(Pos2::new(full.min.x, tab_rect.max.y), Vec2::new(full.width(), 1.0));
@@ -500,8 +489,8 @@ impl Editor {
                     );
 
                     let content_inner = Rect::from_min_max(
-                        Pos2::new(content_outer.min.x + 14.0, content_outer.min.y + 10.0),
-                        Pos2::new(content_outer.max.x - 10.0, content_outer.max.y - 8.0),
+                        Pos2::new(content_outer.min.x + 16.0, content_outer.min.y + 12.0),
+                        Pos2::new(content_outer.max.x - 16.0, content_outer.max.y - 12.0),
                     );
                     ui.scope_builder(
                         egui::UiBuilder::new()
@@ -708,13 +697,15 @@ impl Editor {
         ui.add_space(pad);
         for tab in Tab::ALL {
             let selected = self.mcp.tab == tab;
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(tab_w, 42.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(tab_w, 48.0), Sense::click());
             let pill = r.shrink2(Vec2::new(3.0, 5.0));
             let p = ui.painter();
-            let sel_t = ui.ctx().animate_bool_with_time(resp.id.with("mcp_tab_sel"), selected, 0.16);
-            if sel_t > 0.01 {
+            // v10.2: paint selection directly, no animate_bool on an
+            // auto-generated resp.id (conditional allocations shift auto
+            // ids, restarting the animation + repaint loop = flicker).
+            if selected {
                 crate::mobile_ui::paint_brand_surface(p, pill, 12, resp.is_pointer_button_down_on());
-            } else if resp.hovered() {
+            } else if resp.is_pointer_button_down_on() {
                 p.rect_filled(pill, 12.0, BRAND_HOVER);
             }
             let col = if selected { Color32::WHITE } else { BRAND_DIM };
@@ -780,9 +771,8 @@ impl Editor {
     fn mcp_draw_page(&mut self, ui: &mut egui::Ui, narrow: bool) {
         let touch_sized = mcp_touch_sized(narrow);
         if touch_sized {
-            ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(36.0);
+            ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(44.0);
         }
-        ui.multiply_opacity(tab_fade(ui.ctx(), self.mcp.tab));
         ui.label(RichText::new(self.mcp.tab.label()).size(20.0).strong().color(BRAND_CREAM));
         ui.add_space(10.0);
         section_divider(ui);
@@ -843,7 +833,7 @@ impl Editor {
                                 .strong()
                                 .color(BRAND_CREAM),
                         );
-                        ui.label(RichText::new(text).size(11.5).color(BRAND_DIM));
+                        ui.add(egui::Label::new(RichText::new(text).size(11.5).color(BRAND_DIM)).truncate());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::Frame::NONE
@@ -980,9 +970,10 @@ impl Editor {
                 });
             });
             let relay_state = self.mcp.web.as_ref().map(|w| w.state());
-            if let Some(msg) = relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
-                ui.add_space(8.0);
-                warning_banner(ui, &msg);
+            ui.add_space(8.0);
+            match relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
+                Some(msg) => warning_banner(ui, &msg),
+                None => info_banner(ui, if id_lang() { "Relay terhubung. Klien AI bisa nyambung lewat URL di atas." } else { "Relay connected. AI clients can connect via the URL above." }),
             }
         }
 
@@ -1130,11 +1121,10 @@ impl Editor {
                     let selected = active_preset == Some(preset);
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(card_w, 64.0), Sense::click());
                     let p = ui.painter();
-                    let sel_t = ui.ctx().animate_bool_with_time(resp.id.with("mcp_preset_sel"), selected, 0.16);
-                    if sel_t > 0.01 {
+                    if selected {
                         crate::mobile_ui::paint_brand_surface(p, r, 14, resp.is_pointer_button_down_on());
                     } else {
-                        p.rect_filled(r, 14.0, if resp.hovered() { BRAND_CARD_ALT } else { BRAND_CARD });
+                        p.rect_filled(r, 14.0, if resp.is_pointer_button_down_on() { BRAND_CARD_ALT } else { BRAND_CARD });
                         p.rect_stroke(r, 14.0, Stroke::new(1.0, BRAND_BORDER), egui::StrokeKind::Inside);
                     }
                     let label = if id_lang { preset.label_id() } else { preset.label() };
@@ -1270,10 +1260,11 @@ impl Editor {
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
             let relay_state = self.mcp.web.as_ref().map(|w| w.state());
-            if let Some(msg) = relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
-                warning_banner(ui, &msg);
-                ui.add_space(10.0);
+            match relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
+                Some(msg) => warning_banner(ui, &msg),
+                None => info_banner(ui, if id_lang() { "Relay terhubung. Tempel URL/JSON di bawah ke klien AI kamu." } else { "Relay connected. Paste the URL/JSON below into your AI client." }),
             }
+            ui.add_space(10.0);
         }
 
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -1403,10 +1394,10 @@ impl Editor {
                 None if waiting => ("ASK", theme::warn()),
                 None => ("RUN", STUDIO_BLUE),
             };
-            let ms = a
-                .ms
-                .map(|m| format!("{m} ms"))
-                .unwrap_or_else(|| format!("{:.0} s", a.started.elapsed().as_secs_f32()));
+            let ms = a.ms.map(|m| format!("{m} ms")).unwrap_or_else(|| {
+                let secs = a.started.elapsed().as_secs();
+                format!("{:02}:{:02}", secs / 60, secs % 60)
+            });
 
             card_frame(ui, |ui| {
                 let head = format!("{}  [{}]  {}  ·  {}  ·  {ms}", a.at, badge, a.tool, a.client);
@@ -1477,7 +1468,7 @@ impl Editor {
                         .color(BRAND_DIM),
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("Expires in {:.0} s", left.max(0.0))).size(11.0).color(BRAND_DIM));
+                ui.label(RichText::new(format!("Expires in {:>3.0} s", left.max(0.0))).size(11.0).color(BRAND_DIM));
                 ui.add_space(12.0);
                 let touch_sized = mcp_touch_sized(ctx.content_rect().width() < 640.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1551,7 +1542,7 @@ impl Editor {
                 });
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!("Auto-declines in {:.0} s · {} more waiting", left.max(0.0), self.mcp.confirm.len() - 1))
+                    RichText::new(format!("Auto-declines in {:>3.0} s · {} more waiting", left.max(0.0), self.mcp.confirm.len() - 1))
                         .size(11.0)
                         .color(BRAND_DIM),
                 );
@@ -1660,16 +1651,17 @@ fn studio_toggle(ui: &mut egui::Ui, on: &mut bool, touch_sized: bool) -> egui::R
     let rect = Rect::from_center_size(hit_rect.center(), pill_size);
     let p = ui.painter();
     let radius = rect.height() * 0.5;
+    let hovered = resp.hovered() && !touch_sized;
     let bg = if *on {
-        if resp.hovered() { BRAND_ROYAL_LIGHT } else { BRAND_ROYAL }
-    } else if resp.hovered() {
+        if hovered { BRAND_ROYAL_LIGHT } else { BRAND_ROYAL }
+    } else if hovered {
         Color32::from_rgb(76, 80, 92)
     } else {
         Color32::from_rgb(60, 63, 74)
     };
     p.rect_filled(rect, radius, bg);
-    let knob_t = ui.ctx().animate_bool_with_time(resp.id.with("mcp_toggle"), *on, 0.16);
-    let knob_x = egui::lerp((rect.min.x + radius)..=(rect.max.x - radius), knob_t);
+    // v10.2: knob snaps to final state (no animate_bool on auto resp.id).
+    let knob_x = if *on { rect.max.x - radius } else { rect.min.x + radius };
     p.circle_filled(Pos2::new(knob_x, rect.center().y), radius - 3.0, Color32::WHITE);
     resp
 }
@@ -1747,7 +1739,7 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
                         .show(ui, |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(text).monospace().size(11.5).color(BRAND_CREAM),
+                                    RichText::new(&display).monospace().size(11.5).color(BRAND_CREAM),
                                 )
                                 .extend(),
                             );
@@ -1789,7 +1781,7 @@ fn info_banner(ui: &mut egui::Ui, text: &str) {
 }
 
 fn primary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) -> egui::Response {
-    let min_h = if touch_sized { 36.0 } else { 30.0 };
+    let min_h = if touch_sized { 44.0 } else { 30.0 };
     ui.add(
         egui::Button::new(RichText::new(label).strong().size(13.0).color(Color32::WHITE))
             .fill(BRAND_ROYAL)
@@ -1799,7 +1791,7 @@ fn primary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) ->
 }
 
 fn secondary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) -> egui::Response {
-    let min_h = if touch_sized { 36.0 } else { 30.0 };
+    let min_h = if touch_sized { 44.0 } else { 30.0 };
     ui.add(
         egui::Button::new(RichText::new(label).size(13.0).color(BRAND_CREAM))
             .fill(BRAND_CARD_ALT)
@@ -1810,7 +1802,7 @@ fn secondary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) 
 }
 
 fn secondary_small_btn(ui: &mut egui::Ui, label: &str, touch_sized: bool) -> egui::Response {
-    let min_h = if touch_sized { 36.0 } else { 24.0 };
+    let min_h = if touch_sized { 44.0 } else { 24.0 };
     ui.add(
         egui::Button::new(RichText::new(label).size(12.0).color(BRAND_CREAM))
             .fill(BRAND_CARD_ALT)
