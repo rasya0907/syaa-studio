@@ -1693,7 +1693,7 @@ fn mono_pill_box(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(&display).monospace().size(12.0).color(BRAND_CREAM)).wrap());
+            ui.add(egui::Label::new(RichText::new(mask_bearer(text)).monospace().size(12.0).color(BRAND_CREAM)).wrap());
         });
 }
 
