@@ -282,7 +282,6 @@ pub(crate) enum Op {
         after: u64,
         /// `frame_shot`: the editor camera was put somewhere for it.
         aimed: bool,
-        #[cfg(target_arch = "wasm32")]
         readback: Option<Receiver<Result<(u32, u32, Vec<u8>), String>>>,
     },
     /// `shot_path`: one frame per camera pose into `dir`; `next` is the pose
@@ -1027,6 +1026,9 @@ impl crate::app::Editor {
 
     /// Runs a call (allowed, confirmed).
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
+        // A new tool call ends any AI typing session with the exact
+        // final source first (v15.2), so reads/play see final code.
+        self.mcp_typing_finish();
         self.mcp.presence.current_client = job.client.clone();
         self.mcp_presence_note(ctx, &job);
         let step = self.mcp_call(ctx, &job.tool, &job.args);

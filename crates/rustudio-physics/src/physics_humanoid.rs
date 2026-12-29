@@ -36,6 +36,18 @@ pub struct HumPart {
     /// Part box dimensions (clamped ≥ 0.05) and true volume for water buoyancy/drag.
     size: Vec3,
     volume: f32,
+    /// A core rig part (R15 HumanoidRootPart/UpperTorso/LowerTorso/Head,
+    /// R6 Torso/Head): Studio spawns these collidable, so their collider
+    /// never becomes a sensor even if the document's CanCollide arrives
+    /// false (avatar load / replication) — otherwise the character falls
+    /// through every floor. `sync_humanoid_collide` respects this too.
+    force_collide: bool,
+}
+
+/// Whether a character part is one Studio spawns collidable
+/// (mirrors `rustudio_engine::rig::studio_collides`, both rigs).
+fn core_collides(name: &str) -> bool {
+    matches!(name, "HumanoidRootPart" | "UpperTorso" | "LowerTorso" | "Torso" | "Head")
 }
 
 /// The controller's per-step half and what it needs between frames.
@@ -846,6 +858,7 @@ impl Physics {
                 // the manifolds' points itself)
                 .active_hooks(if self.studio.is_some() { rp::ActiveHooks::empty() } else { rp::ActiveHooks::MODIFY_SOLVER_CONTACTS })
                 .user_data(weights_data(props.friction_weight, props.elasticity_weight))
+                .sensor(!(sig.collide || core_collides(&name)))
                 .collision_groups(groups);
             let local = inv * pose(xf);
             let c = self.world.insert_collider(b.position(local * offset), Some(body));
@@ -856,7 +869,7 @@ impl Physics {
             self.hums.of_part.insert(*r, model);
             let size = sig.size.max(Vec3::splat(0.05));
             let volume = if props.density > 1e-6 { pm.mass / props.density } else { 0.0 };
-            list.push(HumPart { part: *r, collider: c, offset, friction: props.friction, mp, size, volume });
+            list.push(HumPart { part: *r, collider: c, offset, friction: props.friction, mp, size, volume, force_collide: core_collides(&name) });
         }
         if let Some(ov) = client {
             for &(cr, local_xf) in ov.extra_parts {
@@ -888,7 +901,7 @@ impl Physics {
                 self.hums.of_part.insert(cr, model);
                 let size = sig.size.max(Vec3::splat(0.05));
                 let volume = if props.density > 1e-6 { pm.mass / props.density } else { 0.0 };
-                list.push(HumPart { part: cr, collider: c, offset, friction: props.friction, mp, size, volume });
+                list.push(HumPart { part: cr, collider: c, offset, friction: props.friction, mp, size, volume, force_collide: false });
             }
         }
         let total = list
@@ -957,6 +970,25 @@ impl Physics {
                 .and_then(|c| c.s2c.get(r).map(|cr| crate::physics::phys_props(c.doc, *cr)))
                 .unwrap_or_else(|| crate::physics::phys_props(doc, *r));
             hash_props(&mut h, props);
+            // CanCollide / CollisionGroup decide sensor + interaction
+            // groups at build time; without hashing them a part whose
+            // CanCollide arrives after the body was built (avatar load,
+            // replication) never triggers a rebuild and can stay a
+            // sensor forever — the character falls through the floor.
+            let collide = client
+                .and_then(|c| c.s2c.get(r).map(|cr| !matches!(c.doc.prop(*cr, "CanCollide"), Some(Variant::Bool(false)))))
+                .unwrap_or(sig.collide);
+            collide.hash(&mut h);
+            let group = client
+                .and_then(|c| c.s2c.get(r).and_then(|cr| match c.doc.prop(*cr, "CollisionGroup") {
+                    Some(Variant::String(g)) => Some(g),
+                    _ => None,
+                }))
+                .or_else(|| match doc.prop(*r, "CollisionGroup") {
+                    Some(Variant::String(g)) => Some(g),
+                    _ => None,
+                });
+            group.hash(&mut h);
         }
         if let Some(ov) = client {
             ov.extra_parts.len().hash(&mut h);
@@ -975,6 +1007,12 @@ impl Physics {
                 part_mass(ov.doc, cr).mass.to_bits().hash(&mut h);
                 matches!(ov.doc.prop(cr, "Massless"), Some(Variant::Bool(true))).hash(&mut h);
                 hash_props(&mut h, crate::physics::phys_props(ov.doc, cr));
+                sig.collide.hash(&mut h);
+                match ov.doc.prop(cr, "CollisionGroup") {
+                    Some(Variant::String(g)) => Some(g),
+                    _ => None,
+                }
+                .hash(&mut h);
             }
         }
         h.finish()
@@ -1378,9 +1416,13 @@ impl Physics {
         let Some(h) = self.hums.by_model.get(&model) else { return };
         for p in &h.parts {
             let Some(on) = collide.get(&p.part) else { continue };
+            // Core rig parts stay collidable (see HumPart::force_collide):
+            // a document CanCollide=false that arrived via avatar load /
+            // replication must not turn the torso into a sensor.
+            let on = *on || p.force_collide;
             if let Some(c) = self.world.colliders.get_mut(p.collider) {
-                if c.is_sensor() == *on {
-                    c.set_sensor(!*on);
+                if c.is_sensor() == on {
+                    c.set_sensor(!on);
                 }
             }
         }

@@ -17,13 +17,17 @@ ROOT=$(pwd)
 
 # Launcher icons are committed base64-encoded (snapshot push is text-only);
 # materialize the PNGs the build and src/icons.rs expect.
-for size in 48 64 72 96 128 144 192 256; do
+for size in 16 24 32 48 64 72 96 128 144 192 256 512 1024; do
     icon="$ROOT/assets/icons/syaa-studio-$size.png"
     if [ ! -f "$icon" ] && [ -f "$icon.b64" ]; then
         base64 -d "$icon.b64" > "$icon"
     fi
 done
 # Syaa Hub banner embedded by src/icons.rs, same .b64 pattern.
+logo="$ROOT/assets/icons/syaa-studio-logo.png"
+if [ ! -f "$logo" ] && [ -f "$logo.b64" ]; then
+    base64 -d "$logo.b64" > "$logo"
+fi
 banner="$ROOT/assets/icons/syaa-hub-banner.png"
 if [ ! -f "$banner" ] && [ -f "$banner.b64" ]; then
     base64 -d "$banner.b64" > "$banner"
@@ -147,6 +151,15 @@ BUILD_NUM=1
 if [ -f "$BUILD_NUM_FILE" ]; then
     BUILD_NUM=$(tr -dc '0-9' < "$BUILD_NUM_FILE")
     BUILD_NUM="${BUILD_NUM:-1}"
+fi
+# CI runners start from a fresh checkout, so the file alone would pin every
+# build to the same versionCode and Android would refuse install-over
+# updates. The workflow run number grows monotonically; take the larger.
+if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
+    RUN_NUM=$(printf '%s' "$GITHUB_RUN_NUMBER" | tr -dc '0-9')
+    if [ -n "$RUN_NUM" ] && [ "$RUN_NUM" -gt "$BUILD_NUM" ]; then
+        BUILD_NUM="$RUN_NUM"
+    fi
 fi
 VERSION_CODE="${ANDROID_VERSION_CODE:-$(( ${V_MAJ:-0} * 10000000 + ${V_MIN:-0} * 100000 + ${V_PAT:-0} * 1000 + ${BUILD_NUM:-1} ))}"
 echo "==> Android version: $VERSION (versionCode=$VERSION_CODE, build=$BUILD_NUM)"
@@ -302,28 +315,50 @@ fi
 ALIGNED_APK="$STAGE/aligned.apk"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unaligned.apk" "$ALIGNED_APK"
 
-KEYSTORE="${ANDROID_KEYSTORE:-$HOME/.android/debug.keystore}"
-KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
-KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
-KEY_PASS="${ANDROID_KEY_PASS:-android}"
-
-if [ ! -f "$KEYSTORE" ]; then
-    mkdir -p "$(dirname "$KEYSTORE")"
-    echo "==> Generating debug keystore at $KEYSTORE"
-    keytool -genkeypair -v \
-        -keystore "$KEYSTORE" \
-        -storepass "$KS_PASS" \
-        -alias "$KEY_ALIAS" \
-        -keypass "$KEY_PASS" \
-        -keyalg RSA \
-        -keysize 2048 \
-        -validity 10000 \
-        -dname "CN=Syaa Studio Debug,O=Syaa Hub,C=ID" >/dev/null 2>&1
+# Signing, in priority order:
+# 1. Release secrets: ANDROID_KEYSTORE_B64 (base64 keystore) +
+#    ANDROID_KEYSTORE_PASS / ANDROID_KEY_ALIAS / ANDROID_KEY_PASS.
+# 2. An explicit ANDROID_KEYSTORE path on this machine.
+# 3. The fixed beta keystore committed as tools/android/syaa-beta.keystore.b64
+#    (PKCS12, alias "syaastudio", password "syaa-beta"). It is PUBLIC on
+#    purpose so every CI build shares one signature and install-over updates
+#    keep app data; anyone can sign with it, so it is beta-sideload only.
+#    Before any public release, switch to option 1 with a private keystore
+#    (that switch forces one final uninstall for existing installs).
+# Never generate a fresh debug keystore here: a random key per CI runner is
+# what made Android reject every update ("Aplikasi tidak diinstal").
+KS_TYPE=""
+if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+    KEYSTORE="$STAGE/release.keystore"
+    printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KEYSTORE"
+    KS_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS is required with ANDROID_KEYSTORE_B64}"
+    KEY_ALIAS="${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS is required with ANDROID_KEYSTORE_B64}"
+    KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+    echo "==> Signing with release keystore from secrets (alias $KEY_ALIAS)"
+elif [ -n "${ANDROID_KEYSTORE:-}" ]; then
+    KEYSTORE="$ANDROID_KEYSTORE"
+    KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+    KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
+    KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+    if [ ! -f "$KEYSTORE" ]; then
+        echo "ANDROID_KEYSTORE does not exist: $KEYSTORE" >&2
+        exit 1
+    fi
+    echo "==> Signing with keystore at $KEYSTORE (alias $KEY_ALIAS)"
+else
+    KEYSTORE="$STAGE/syaa-beta.keystore"
+    base64 -d "$ROOT/tools/android/syaa-beta.keystore.b64" > "$KEYSTORE"
+    KS_PASS="syaa-beta"
+    KEY_ALIAS="syaastudio"
+    KEY_PASS="syaa-beta"
+    KS_TYPE="PKCS12"
+    echo "==> Signing with fixed beta keystore (public, beta sideload only)"
 fi
 
 FINAL_APK="$OUT/syaa-studio-${VERSION}-${OUT_SUFFIX}.apk"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
+    ${KS_TYPE:+--ks-type "$KS_TYPE"} \
     --ks-pass "pass:$KS_PASS" \
     --ks-key-alias "$KEY_ALIAS" \
     --key-pass "pass:$KEY_PASS" \

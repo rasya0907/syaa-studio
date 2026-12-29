@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Vec2};
 use rustudio_core::time::{Duration, Instant};
 
+use rbx_dom_weak::types::{Ref, Variant};
+
 use super::server::Job;
 
 /// One AI client's on-screen cursor.
@@ -62,20 +64,28 @@ pub struct Presence {
     sfx_last: Option<Instant>,
     /// Edge aurora fade state (v13.1).
     edge_alpha: f32,
-    /// Live typing replay for the latest AI script write (v13.1).
+    /// Real typing session for the latest AI script write (v15.2).
     typing: Option<Typing>,
 }
 
-/// Visual-only replay of an AI `set_source`: the real Source is written
-/// once by the tool exactly as before; this only paints the text
-/// appearing character by character over the editor pane, so undo,
-/// dirty state and the final bytes can never be corrupted by it.
+/// Real typing session for an AI `set_source` (v15.2): the final
+/// source is written into the actual document + editor buffer a few
+/// characters at a time, so the person watches it being typed in the
+/// studio editor itself — no overlay. `expected` is the last partial
+/// text we wrote; if the buffer no longer matches it, the person
+/// edited and their text wins (the session just stops).
 pub struct Typing {
     client: String,
+    r: Ref,
     path: String,
-    source: String,
-    color: [u8; 3],
+    final_source: String,
+    expected: String,
+    shown_chars: usize,
+    start_chars: usize,
+    total_chars: usize,
     started: Instant,
+    duration: f32,
+    undo_mark: usize,
 }
 
 /// Stable colour per AI: the Syaa team keeps its colours (Muse royal
@@ -328,18 +338,6 @@ impl crate::app::Editor {
             }
         }
 
-        if tool == "set_source" && self.mcp.settings.typing_fx {
-            if let Some(src) = arg("source") {
-                self.mcp.presence.typing = Some(Typing {
-                    client: job.client.clone(),
-                    path: eff_path.map(short_path).unwrap_or_default(),
-                    // Cap the replay copy; long scripts show progress.
-                    source: src.chars().take(20000).collect(),
-                    color: color_for(&job.client),
-                    started: Instant::now(),
-                });
-            }
-        }
         self.mcp
             .presence
             .note(&job.client, tool, label, target, click);
@@ -389,11 +387,11 @@ impl crate::app::Editor {
             }
         }
 
+        self.mcp_typing_tick(ctx);
         if !self.mcp.settings.show_ai_cursor {
             return;
         }
         self.mcp_presence_edge_vfx(ctx, dt);
-        self.mcp_presence_typing(ctx);
         self.mcp_presence_island(ctx, dt);
         if self.mcp.presence.cursors.is_empty() {
             return;
@@ -816,7 +814,15 @@ impl crate::app::Editor {
             Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha * a) as u8)
         };
         let cx = screen.center().x;
-        let top = screen.min.y + 104.0;
+        // Hug the ribbon's bottom edge (+6) so the orb sits as high as
+        // possible without covering it; fixed offset only as fallback
+        // before the ribbon has laid out.
+        let top = self
+            .hud
+            .ribbon_rect
+            .map(|r| r.max.y + 6.0)
+            .unwrap_or(screen.min.y + 64.0)
+            .max(screen.min.y + 8.0);
         let h = 48.0 * scale;
         let cy = top + h * 0.5;
 
@@ -864,13 +870,28 @@ impl crate::app::Editor {
         let radius = CornerRadius::same((h * 0.5) as u8);
 
         // Glass body: shadow, theme glass, aurora wash, soft stroke.
-        painter.rect_filled(pill.translate(Vec2::new(0.0, 4.0)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (55.0 * alpha) as u8));
+        // Layered soft shadow: several faint rounded rects, no hard edge.
+        for (dy, a) in [(7.0, 22.0), (5.0, 30.0), (3.0, 38.0)] {
+            painter.rect_filled(pill.translate(Vec2::new(0.0, dy)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (a * alpha) as u8));
+        }
         let bg = rustudio_engine::theme::bg();
-        painter.rect_filled(pill, radius, Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (232.0 * alpha) as u8));
-        let clip = painter.with_clip_rect(pill);
+        // Near-solid body (was 232): the profile must read opaque.
+        painter.rect_filled(pill, radius, Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (248.0 * alpha) as u8));
+        // Aurora wash as inset rounded strokes, NOT circles clipped by a
+        // rectangle (the rect clip left sharp/spiky corners at the rim).
+        let clip = painter.with_clip_rect(pill.shrink(3.0));
         for (i, c) in [lead, lead2].into_iter().enumerate() {
             let fx = 0.5 + 0.40 * (time * 0.30 + i as f32 * 2.4).sin();
-            clip.circle_filled(Pos2::new(pill.min.x + pill.width() * fx, cy), h * 0.85, rgba(c, 0.15));
+            let gx = pill.min.x + pill.width() * fx;
+            for (inset, a) in [(10.0, 0.05), (6.0, 0.07), (3.0, 0.09)] {
+                let band = Rect::from_min_max(
+                    Pos2::new((gx - h * 0.9).max(pill.min.x + inset), pill.min.y + inset),
+                    Pos2::new((gx + h * 0.9).min(pill.max.x - inset), pill.max.y - inset),
+                );
+                if band.width() > 4.0 {
+                    clip.rect_filled(band, CornerRadius::same(((h * 0.5 - inset).max(2.0)) as u8), rgba(c, a));
+                }
+            }
         }
         // Aurora glow travelling slowly around the rim.
         let per = 2.0 * (w + h);
@@ -887,18 +908,26 @@ impl crate::app::Editor {
                 d -= w;
                 Pos2::new(pill.min.x, pill.max.y - d)
             };
-            painter.circle_filled(pos, 13.0 * scale, rgba(c, 0.20));
-            painter.circle_filled(pos, 6.0 * scale, rgba(c, 0.28));
+            // Small soft rim glow, pulled 3pt inside so it never spikes
+            // past the rounded corners.
+            let pos = Pos2::new(
+                pos.x.clamp(pill.min.x + 3.0, pill.max.x - 3.0),
+                pos.y.clamp(pill.min.y + 3.0, pill.max.y - 3.0),
+            );
+            painter.circle_filled(pos, 8.0 * scale, rgba(c, 0.14));
+            painter.circle_filled(pos, 4.0 * scale, rgba(c, 0.22));
         }
         let pulse = 0.55 + 0.45 * (time * 2.2).sin();
         painter.rect_stroke(pill, radius, Stroke::new(1.2, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
 
         // Lead avatar: round, left inside the pill (centred as orb).
-        let av_r = 19.0 * scale;
+        let av_r = 20.5 * scale;
         let av_c = Pos2::new(pill.min.x + h * 0.5, cy);
         if let Some((brand0, mono, col, col2, _st, age)) = rows.first() {
             painter.circle_stroke(av_c, av_r + 2.0 + pulse * 1.4, Stroke::new(1.8, rgba(*col, 0.50 * pulse)));
+            // Solid backing so the logo never looks washed out.
             painter.circle_filled(av_c, av_r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            painter.circle_filled(av_c, av_r, Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (255.0 * alpha) as u8));
             if let Some(tex) = avatar_texture(ctx, brand0) {
                 painter.image(tex.id(), Rect::from_center_size(av_c, Vec2::splat(av_r * 2.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             } else {
@@ -1040,18 +1069,21 @@ impl crate::app::Editor {
         };
         // Thin glowing border, breathing slowly.
         let breathe = 0.5 + 0.5 * (time * 1.4).sin();
-        for inset in [1.0, 5.0, 11.0] {
+        // Thin but clearly visible: a narrow glowing frame hugging the
+        // edge (max ~10pt in), higher alpha than v13.1's faint wash.
+        for (inset, width, a) in [(1.0, 2.5, 0.30), (4.0, 2.0, 0.19), (8.0, 1.5, 0.10)] {
             painter.rect_stroke(
                 screen.shrink(inset),
                 CornerRadius::same(18),
-                Stroke::new(2.0, rgba(0.10 * (1.0 - inset / 14.0) * (0.6 + 0.4 * breathe))),
+                Stroke::new(width, rgba(a * (0.7 + 0.3 * breathe))),
                 egui::StrokeKind::Inside,
             );
         }
-        // Smoke blobs drifting along the perimeter (bounded: 28).
+        // Smoke blobs drifting along the perimeter (bounded: 36, small
+        // radius so the band stays thin and never fills the screen).
         let per = 2.0 * (screen.width() + screen.height());
-        for i in 0..28 {
-            let f = ((i as f32 / 28.0) + time * 0.012) % 1.0;
+        for i in 0..36 {
+            let f = ((i as f32 / 36.0) + time * 0.012) % 1.0;
             let mut d = f * per;
             let pos = if d < screen.width() {
                 Pos2::new(screen.min.x + d, screen.min.y)
@@ -1070,146 +1102,162 @@ impl crate::app::Editor {
                 Pos2::new(screen.min.x, screen.max.y - d)
             };
             let wob = (time * 0.9 + i as f32 * 1.7).sin();
-            let rad = 46.0 + 26.0 * wob;
-            // Concentric falloff reads as soft smoke without a blur pass.
-            for (rr, aa) in [(1.0, 0.045), (0.66, 0.06), (0.38, 0.08)] {
+            let rad = 17.0 + 7.0 * wob;
+            // Concentric falloff, stronger alpha: thin band, real VFX.
+            for (rr, aa) in [(1.0, 0.10), (0.66, 0.16), (0.38, 0.24)] {
                 painter.circle_filled(pos, rad * rr, rgba(aa));
             }
         }
     }
 
-    /// Live typing replay over the editor pane (v13.1). Visual only:
-    /// the tool already wrote the exact Source once; this paints it
-    /// appearing fast, line by line, with a blinking caret the AI
-    /// cursor follows, auto-scrolling to the newest line. Any touch
-    /// or key from the person cancels the replay instantly (the
-    /// person's edit always wins; nothing here touches the buffer).
-    fn mcp_presence_typing(&mut self, ctx: &egui::Context) {
+    /// Starts a real typing session for an AI `set_source` (v15.2).
+    /// The caller (exec.rs) has validated the script; we write the
+    /// first slice immediately so the tab shows typing from frame one.
+    pub(crate) fn mcp_typing_start(&mut self, r: Ref, path: String, source: String) {
+        self.mcp_typing_finish();
+        let total_chars = source.chars().count();
+        // Start from the common prefix with the current source, so an
+        // edit types only what changed instead of clearing the script.
+        let old = match self.game.doc.prop(r, "Source") {
+            Some(Variant::String(s)) => s,
+            _ => String::new(),
+        };
+        let prefix = old
+            .chars()
+            .zip(source.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let duration = ((total_chars - prefix) as f32 / 280.0).clamp(0.9, 4.5);
+        let undo_mark = self.game.doc.undo_len();
+        self.mcp.presence.typing = Some(Typing {
+            client: self.mcp.presence.current_client.clone(),
+            r,
+            path,
+            final_source: source,
+            expected: String::new(),
+            shown_chars: prefix,
+            start_chars: prefix,
+            total_chars,
+            started: Instant::now(),
+            duration,
+            undo_mark,
+        });
+        self.mcp_typing_write(prefix);
+    }
+
+    /// Writes the partial source for `shown_chars` into the document
+    /// and the open editor buffer, caret at the typing point.
+    fn mcp_typing_write(&mut self, shown_chars: usize) {
+        let Some(t) = &mut self.mcp.presence.typing else {
+            return;
+        };
+        let partial: String = t.final_source.chars().take(shown_chars).collect();
+        t.shown_chars = shown_chars;
+        t.expected = partial.clone();
+        let r = t.r;
+        self.game.doc.set_props(
+            "Edit script (MCP)",
+            vec![(r, rbx_dom_weak::ustr("Source"), Variant::String(partial.clone()))],
+            Some(format!("source:{r:?}")),
+        );
+        if let Some(buf) = self.scripts.bufs.get_mut(&r) {
+            buf.text = partial.clone();
+            buf.checked = None;
+            buf.autocomplete.dismiss();
+            buf.edited = Instant::now();
+            let line = partial.matches('\n').count();
+            buf.last_cursor = (line + 1, partial.rsplit('\n').next().map_or(1, |l| l.chars().count() + 1));
+            if buf.last_code_height > 0.0 {
+                let row_h = crate::studio_settings::font_px("Studio", "Font") * 1.15;
+                let y = (line as f32 * row_h - buf.last_code_height * 0.55).max(0.0);
+                buf.pending_scroll_y = Some(y);
+            }
+        }
+    }
+
+    /// Ends the session right now with the exact final source and one
+    /// undo unit. Safe to call when no session is running. Used by
+    /// the next tool call, play, save, and a person touch/key.
+    pub(crate) fn mcp_typing_finish(&mut self) {
+        let Some(t) = self.mcp.presence.typing.take() else {
+            return;
+        };
+        // If the person edited the buffer mid-typing, their text wins:
+        // never overwrite it with the AI final source.
+        let user_edited = self
+            .scripts
+            .bufs
+            .get(&t.r)
+            .is_some_and(|b| b.text != t.expected);
+        if user_edited {
+            return;
+        }
+        self.mcp.presence.typing = Some(t);
+        let total = self.mcp.presence.typing.as_ref().unwrap().total_chars;
+        self.mcp_typing_write(total);
+        let t = self.mcp.presence.typing.take().unwrap();
+        self.game
+            .doc
+            .squash_undo_since(t.undo_mark, "Edit script (MCP)");
+        self.mcp_flush_live_edits();
+    }
+
+    /// Per-frame typing progress (v15.2). Runs from the presence
+    /// paint hook; writes real partial source, follows with caret,
+    /// scroll and the AI cursor.
+    fn mcp_typing_tick(&mut self, ctx: &egui::Context) {
         if !self.mcp.settings.typing_fx {
-            self.mcp.presence.typing = None;
+            self.mcp_typing_finish();
             return;
         }
         let Some(t) = &self.mcp.presence.typing else {
             return;
         };
-        let total = t.source.chars().count().max(1);
-        // Short scripts type out; long ones race with line progress.
-        let dur = (total as f32 / 280.0).clamp(0.9, 4.5);
         let elapsed = t.started.elapsed().as_secs_f32();
-        let user_took_over = elapsed > 0.35
-            && ctx.input(|i| i.pointer.any_pressed() || !i.events.is_empty() && i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_))));
-        if user_took_over || elapsed > dur + 0.7 {
+        // The person edited the buffer: stop, their text wins.
+        let user_edited = self
+            .scripts
+            .bufs
+            .get(&t.r)
+            .is_some_and(|b| b.text != t.expected);
+        if user_edited {
             self.mcp.presence.typing = None;
             return;
         }
+        // Touch/key (without an edit landing first) skips to final.
+        let user_took_over = elapsed > 0.25
+            && ctx.input(|i| {
+                i.pointer.any_pressed()
+                    || i.events.iter().any(|e| {
+                        matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_))
+                    })
+            });
+        if user_took_over || elapsed >= t.duration {
+            self.mcp_typing_finish();
+            return;
+        }
         ctx.request_repaint();
-        let screen = ctx.content_rect();
-        let frac = (elapsed / dur).clamp(0.0, 1.0);
-        let shown = ((total as f32 * frac) as usize).min(total);
-        let prefix: String = t.source.chars().take(shown).collect();
-        let total_lines = t.source.lines().count().max(1);
-        let shown_lines = prefix.lines().count().max(1);
-        let (brand, _mono, col, _col2) = brand_for(&t.client);
-        let card = Rect::from_min_max(
-            Pos2::new(
-                screen.min.x + screen.width() * 0.06,
-                screen.min.y + screen.height() * 0.16,
-            ),
-            Pos2::new(
-                screen.min.x + screen.width() * 0.64,
-                screen.min.y + screen.height() * 0.82,
-            ),
-        );
-        let painter = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::new("syaa_ai_typing"),
-        ));
-        let fade = if elapsed > dur {
-            1.0 - (elapsed - dur) / 0.7
-        } else {
-            1.0
-        };
-        let rgba = |c: [u8; 3], a: f32| {
-            Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * fade * a) as u8)
-        };
-        painter.rect_filled(
-            card,
-            CornerRadius::same(14),
-            Color32::from_rgba_unmultiplied(16, 16, 22, (238.0 * fade) as u8),
-        );
-        painter.rect_stroke(
-            card,
-            CornerRadius::same(14),
-            Stroke::new(1.2, rgba(col, 0.75)),
-            egui::StrokeKind::Inside,
-        );
-        // Header: who is typing, which script, line progress.
-        painter.circle_filled(card.min + Vec2::new(18.0, 18.0), 8.0, rgba(col, 1.0));
-        painter.text(
-            card.min + Vec2::new(32.0, 10.0),
-            egui::Align2::LEFT_TOP,
-            format!("{brand} · {}", t.path),
-            FontId::proportional(12.0),
-            Color32::from_rgba_unmultiplied(244, 234, 216, (255.0 * fade) as u8),
-        );
-        painter.text(
-            Pos2::new(card.max.x - 12.0, card.min.y + 10.0),
-            egui::Align2::RIGHT_TOP,
-            format!("{shown_lines}/{total_lines}"),
-            FontId::proportional(11.0),
-            rgba(col, 0.95),
-        );
-        // Progress bar.
-        let bar = Rect::from_min_size(
-            Pos2::new(card.min.x + 12.0, card.min.y + 32.0),
-            Vec2::new(card.width() - 24.0, 3.0),
-        );
-        painter.rect_filled(bar, CornerRadius::same(2), rgba(col, 0.25));
-        painter.rect_filled(
-            Rect::from_min_size(bar.min, Vec2::new(bar.width() * frac, 3.0)),
-            CornerRadius::same(2),
-            rgba(col, 0.95),
-        );
-        // Code, auto-scrolled: only the newest lines that fit.
-        let line_h = 16.0;
-        let code_top = card.min.y + 44.0;
-        let max_lines = (((card.max.y - 12.0) - code_top) / line_h).floor().max(1.0) as usize;
-        let lines: Vec<&str> = prefix.lines().collect();
-        let start = lines.len().saturating_sub(max_lines);
-        let clip = painter.with_clip_rect(card.shrink(6.0));
-        let mut caret = Pos2::new(card.min.x + 52.0, code_top);
-        for (i, line) in lines.iter().enumerate().skip(start) {
-            let y = code_top + (i - start) as f32 * line_h;
-            clip.text(
-                Pos2::new(card.min.x + 14.0, y),
-                egui::Align2::LEFT_TOP,
-                format!("{}", i + 1),
-                FontId::monospace(11.0),
-                Color32::from_rgba_unmultiplied(120, 124, 140, (255.0 * fade) as u8),
-            );
-            let galley = clip.layout_no_wrap(
-                line.to_string(),
-                FontId::monospace(12.0),
-                Color32::from_rgba_unmultiplied(230, 232, 240, (255.0 * fade) as u8),
-            );
-            let w = galley.size().x;
-            clip.galley(
-                Pos2::new(card.min.x + 52.0, y),
-                galley,
-                Color32::from_rgba_unmultiplied(230, 232, 240, (255.0 * fade) as u8),
-            );
-            caret = Pos2::new(card.min.x + 52.0 + w + 2.0, y);
+        let frac = (elapsed / t.duration).clamp(0.0, 1.0);
+        let shown = (t.start_chars
+            + ((t.total_chars - t.start_chars) as f32 * frac) as usize)
+            .min(t.total_chars);
+        if shown != t.shown_chars {
+            self.mcp_typing_write(shown);
         }
-        // Blinking caret; the AI cursor glides after it.
-        let time = ctx.input(|i| i.time) as f32;
-        if (time * 2.2) % 1.0 < 0.65 {
-            painter.rect_filled(
-                Rect::from_min_size(caret, Vec2::new(2.0, 14.0)),
-                CornerRadius::same(1),
-                rgba(col, 1.0),
-            );
-        }
+        let Some(t) = &self.mcp.presence.typing else {
+            return;
+        };
+        // Caret at the typing point in the real editor.
+        let editor_id = egui::Id::new(("script_text", t.r));
+        let mut st = egui::TextEdit::load_state(ctx, editor_id).unwrap_or_default();
+        st.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(t.shown_chars),
+        )));
+        st.store(ctx, editor_id);
+        // AI cursor follows the caret's screen position when known.
+        let caret = self.scripts.bufs.get(&t.r).and_then(|b| b.caret_screen);
         let client = t.client.clone();
+        let label = format!("mengetik · {}", t.path);
         if let Some(c) = self
             .mcp
             .presence
@@ -1217,7 +1265,11 @@ impl crate::app::Editor {
             .iter_mut()
             .find(|c| c.name == client)
         {
-            c.target = caret + Vec2::new(4.0, 6.0);
+            if let Some(pos) = caret {
+                c.target = pos + Vec2::new(6.0, 8.0);
+            }
+            c.label = label;
+            c.last = Instant::now();
         }
     }
 }

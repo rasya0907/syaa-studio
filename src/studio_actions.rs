@@ -1540,6 +1540,8 @@ impl Editor {
 
     /// Starts the selected kind of test session (Studio's Play button).
     pub fn start_run(&mut self, t: RunType) {
+        // Play always runs the exact final AI source (v15.2).
+        self.mcp_typing_finish();
         use rustudio_engine::runtime::RunMode;
         if self.game.play.is_some() || !t.available() {
             return;

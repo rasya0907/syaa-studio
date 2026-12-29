@@ -120,7 +120,6 @@ impl Editor {
                     asked: Instant::now(),
                     after: self.mcp_views_asked(),
                     aimed: false,
-                    #[cfg(target_arch = "wasm32")]
                     readback: None,
                 },
                 Duration::from_secs(40),
@@ -174,7 +173,6 @@ impl Editor {
                         asked: Instant::now(),
                         after: self.mcp_views_asked(),
                         aimed: true,
-                        #[cfg(target_arch = "wasm32")]
                         readback: None,
                     },
                     Duration::from_secs(40),
@@ -366,6 +364,7 @@ impl Editor {
                 },
                 "other_cursors": self.mcp.presence.cursors.iter().filter(|c| c.name != self.mcp.presence.current_client).map(|c| json!({ "client": c.name, "color_rgb": c.color, "last_tool": c.tool, "label": c.label })).collect::<Vec<_>>(),
             },
+            "visual_check": "Use screenshot (or record_view for motion) to see the actual 3D view before claiming a visual result; do not guess from the tree alone.",
             "other_windows": others,
         }))
     }
@@ -948,9 +947,17 @@ impl Editor {
             return Err(format!("{} is a {class}, not a script", tree::path(&self.game.doc, r)));
         }
         let lines = src.lines().count();
-        self.game.doc.set_props("Edit script (MCP)", vec![(r, ustr("Source"), Variant::String(src.clone()))], None);
-        self.mcp_sync_buffer(r, src);
-        self.mcp_flush_live_edits();
+        // Real typing (v15.2): with typing_fx on and no live Team
+        // Create session, the source is typed into the actual editor
+        // buffer over ~1-4.5s; the next tool call, play or save
+        // finishes it instantly with the exact final source.
+        if self.mcp.settings.typing_fx && self.live_team_create_ids().is_none() {
+            self.mcp_typing_start(r, tree::path(&self.game.doc, r), src);
+        } else {
+            self.game.doc.set_props("Edit script (MCP)", vec![(r, ustr("Source"), Variant::String(src.clone()))], None);
+            self.mcp_sync_buffer(r, src);
+            self.mcp_flush_live_edits();
+        }
         let live = if self.live_team_create_ids().is_some() {
             if self.live_collab_editing_enabled() {
                 " (a live draft: team_create_commit_drafts sends it)"
@@ -2037,18 +2044,12 @@ impl Editor {
                 r.is_error = !ok;
                 Some(r)
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            Op::Shot { save, requested, settled, asked, after, aimed } => {
-                let shot = self.mcp_poll_shot(ctx, save.clone(), requested, settled, *asked, *after);
+            Op::Shot { save, requested, settled, asked, after, aimed, readback } => {
+                let shot = self.mcp_poll_shot(ctx, save.clone(), requested, settled, *asked, *after, readback);
                 shot.map(|r| self.mcp_shot_note(r, *aimed))
             }
             #[cfg(not(target_arch = "wasm32"))]
             Op::ShotPath { poses, dir, next, after } => self.mcp_poll_shot_path(ctx, poses, dir, next, after),
-            #[cfg(target_arch = "wasm32")]
-            Op::Shot { save, requested, settled, asked, after, aimed, readback } => {
-                let shot = self.mcp_poll_shot_web(ctx, save.clone(), requested, settled, *asked, *after, readback);
-                shot.map(|r| self.mcp_shot_note(r, *aimed))
-            }
             Op::Record(rec) => self.mcp_poll_record(ctx, rec),
             Op::Play { want } => {
                 let playing = self.game.play.is_some();
@@ -2495,91 +2496,54 @@ impl Editor {
             && !self.game.materials_busy()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn mcp_poll_shot(&mut self, ctx: &egui::Context, save: Option<PathBuf>, requested: &mut bool, settled: &mut bool, asked: Instant, after: u64) -> Option<ToolResult> {
-        // Never submit GPU readback / screenshot commands while iOS or Android
-        // is suspended with no surface.
-        if self.app_suspended {
-            return None;
-        }
-        if !*requested {
-            // read_frame returns the last frame drawn: wait for two drawn after
-            // the request, so a change made in the same call is in it.
-            let new = self.mcp_new_view(after + 2);
-            if !new && self.mcp.views.at.elapsed() > VIEW_WAIT {
-                return Some(ToolResult::error(NOT_DRAWN));
-            }
-            let loading = self.mcp_client_loading();
-            if !new || (loading && asked.elapsed() < VIEW_WAIT) {
-                ctx.request_repaint();
-                return None;
-            }
-            let ready = self.mcp_view_ready();
-            if !ready && asked.elapsed() < Duration::from_secs(20) {
-                ctx.request_repaint();
-                return None;
-            }
-            *requested = true;
-            *settled = ready && !loading;
-            let direct = self.mcp_read_view(|r, rs| r.read_frame(rs));
-            if let Some((w, h, rgba)) = direct {
-                return Some(shot_result(w, h, rgba, save.as_deref(), *settled));
-            }
-            if self.mcp_front_client().is_some() {
-                return Some(ToolResult::error("The client's view couldn't be read back"));
-            }
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-            return None;
-        }
-        let image = ctx.input(|i| {
-            i.raw.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
-        let image = image?;
-        let ppp = ctx.pixels_per_point();
-        let (x0, y0, w, h) = crate::app::view_pixels(self.game.viewport_rect, ppp, image.size);
-        let mut rgba = Vec::with_capacity(w * h * 4);
-        for y in 0..h {
-            for x in 0..w {
-                let p = image.pixels[(y0 + y) * image.size[0] + x0 + x];
-                rgba.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
-            }
-        }
-        Some(shot_result(w as u32, h as u32, rgba, save.as_deref(), *settled))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn mcp_poll_shot_web(
+    /// Screenshot of the 3D view in front, on every platform (desktop,
+    /// Android/iOS native, web): async GPU readback of the last drawn frame,
+    /// never a synchronous device poll on the UI thread (that could stall
+    /// the frame loop and the relay heartbeat on mobile) and never an egui
+    /// viewport Screenshot command (the native mobile loop does not deliver
+    /// one). Waits briefly for two fresh frames and for assets to settle,
+    /// then takes the last frame anyway, marked unsettled, instead of
+    /// hanging until the relay reports the app as disconnected.
+    fn mcp_poll_shot(
         &mut self,
         ctx: &egui::Context,
-        _save: Option<PathBuf>,
+        save: Option<PathBuf>,
         requested: &mut bool,
         settled: &mut bool,
         asked: Instant,
         after: u64,
         readback: &mut Option<std::sync::mpsc::Receiver<Result<(u32, u32, Vec<u8>), String>>>,
     ) -> Option<ToolResult> {
+        // Never submit GPU readback while iOS or Android is suspended with
+        // no surface; the op deadline reports that honestly.
+        if self.app_suspended {
+            return None;
+        }
         if !*requested {
+            // Wait for two frames drawn after the request, so a change made
+            // in the same call is in the picture; after a short grace take
+            // the last drawn frame rather than failing.
             let new = self.mcp_new_view(after + 2);
-            if !new && self.mcp.views.at.elapsed() > VIEW_WAIT {
+            if !new && !self.hud.viewport_drawn && self.mcp_front_client().is_none()
+                && self.mcp.views.at.elapsed() > VIEW_WAIT
+            {
                 return Some(ToolResult::error(NOT_DRAWN));
             }
-            let loading = self.mcp_client_loading();
-            if !new || (loading && asked.elapsed() < VIEW_WAIT) {
+            if !new && asked.elapsed() < Duration::from_millis(2500) {
                 ctx.request_repaint();
                 return None;
             }
+            let loading = self.mcp_client_loading();
             let ready = self.mcp_view_ready();
-            if !ready && asked.elapsed() < Duration::from_secs(12) {
+            if (!ready || loading) && asked.elapsed() < Duration::from_secs(6) {
                 ctx.request_repaint();
                 return None;
             }
             *requested = true;
-            *settled = ready && !loading;
-            let rx = self.mcp_read_view(|r, rs| r.read_frame_async(rs));
-            match rx {
+            *settled = ready && !loading && new;
+            // (the frame's commands are submitted before the copy)
+            rustudio_render::render_thread::wait();
+            match self.mcp_read_view(|r, rs| r.read_frame_async(rs)) {
                 Some(rx) => {
                     *readback = Some(rx);
                     ctx.request_repaint();
@@ -2587,7 +2551,7 @@ impl Editor {
                 }
                 None => {
                     return Some(ToolResult::error(
-                        "No rendered 3D viewport frame yet (open a place so the 3D view is visible).",
+                        "No rendered 3D viewport frame yet (open a place so the 3D view is visible, keep Syaa Studio in the foreground, and retry).",
                     ));
                 }
             }
@@ -2599,11 +2563,13 @@ impl Editor {
         match rx.try_recv() {
             Ok(Ok((w, h, rgba))) => {
                 *readback = None;
-                Some(shot_result(w, h, rgba, None, *settled))
+                #[cfg(target_arch = "wasm32")]
+                let save = None;
+                Some(shot_result(w, h, rgba, save.as_deref(), *settled))
             }
             Ok(Err(e)) => {
                 *readback = None;
-                Some(ToolResult::error(e))
+                Some(ToolResult::error(format!("Screenshot readback failed: {e}")))
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint();
@@ -2611,13 +2577,15 @@ impl Editor {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 *readback = None;
-                Some(ToolResult::error("GPU screenshot readback cancelled"))
+                Some(ToolResult::error("Screenshot readback was cancelled; retry with Syaa Studio in the foreground."))
             }
         }
     }
 }
 
-/// The view as an MCP image (scaled to at most 1600 wide on desktop, 1280 on web), saved too when asked.
+/// The view as an MCP image: JPEG (quality 82), scaled to at most 1600 wide
+/// on desktop and 1280 on mobile/web, so it stays small enough to cross the
+/// relay quickly; saved full-size too when a path is asked for.
 fn shot_result(w: u32, h: u32, mut rgba: Vec<u8>, save: Option<&Path>, settled: bool) -> ToolResult {
     for px in rgba.chunks_exact_mut(4) {
         px[3] = 255;
@@ -2636,18 +2604,20 @@ fn shot_result(w: u32, h: u32, mut rgba: Vec<u8>, save: Option<&Path>, settled: 
     }
     #[cfg(target_arch = "wasm32")]
     let _ = save;
-    let max_w: u32 = if cfg!(target_arch = "wasm32") { 1280 } else { 1600 };
+    let max_w: u32 = if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) { 1280 } else { 1600 };
     let img = if w > max_w {
         image::imageops::resize(&img, max_w, (h as f32 * max_w as f32 / w as f32) as u32, image::imageops::FilterType::Triangle)
     } else {
         img
     };
-    let mut png = std::io::Cursor::new(Vec::new());
-    if let Err(e) = img.write_to(&mut png, image::ImageFormat::Png) {
-        return ToolResult::error(format!("PNG: {e}"));
+    let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
+    let mut jpg = std::io::Cursor::new(Vec::new());
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 82);
+    if let Err(e) = enc.encode_image(&rgb) {
+        return ToolResult::error(format!("JPEG: {e}"));
     }
     ToolResult {
-        content: vec![json!({ "type": "image", "data": base64(png.get_ref()), "mimeType": "image/png" }), json!({ "type": "text", "text": note })],
+        content: vec![json!({ "type": "image", "data": base64(jpg.get_ref()), "mimeType": "image/jpeg" }), json!({ "type": "text", "text": note })],
         is_error: false,
     }
 }

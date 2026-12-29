@@ -257,7 +257,7 @@ pub struct McpSettings {
     /// Soft aurora/smoke glow around the screen edges while an AI works (v13.1).
     #[serde(default = "default_true")]
     pub edge_vfx: bool,
-    /// Live typing effect when an AI writes a script (v13.1, visual only).
+    /// AI writes a script by really typing it in the editor (v15.2).
     #[serde(default = "default_true")]
     pub typing_fx: bool,
     /// Soft "sringgg" shimmer when an AI takes control (v13.2).

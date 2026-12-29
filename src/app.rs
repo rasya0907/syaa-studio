@@ -2489,6 +2489,8 @@ impl Editor {
     }
 
     pub fn save(&mut self) {
+        // Save always writes the exact final AI source (v15.2).
+        self.mcp_typing_finish();
         if self.refuse_during_play("save") {
             return;
         }
@@ -2638,6 +2640,7 @@ impl Editor {
     }
 
     pub fn save_to(&mut self, p: PathBuf) {
+        self.mcp_typing_finish();
         if self.refuse_during_play("save") {
             return;
         }

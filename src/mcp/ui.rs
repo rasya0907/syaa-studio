@@ -1225,9 +1225,9 @@ impl Editor {
         setting_row(ui, narrow, if id_lang() { "Efek Mengetik Script" } else { "Script Typing Effect" }, |ui| {
             changed |= toggle_row(ui, &mut self.mcp.settings.typing_fx, None, touch_sized);
             ui.label(RichText::new(if id_lang() {
-                "AI menulis script terlihat mengetik live. Visual saja, isi script tetap persis."
+                "AI benar-benar mengetik di editor script. Sentuh layar untuk langsung selesai."
             } else {
-                "AI script writes appear as live typing. Visual only; the script content stays exact."
+                "The AI really types in the script editor. Touch to finish instantly."
             }).size(11.5).color(brand_dim()));
         });
 

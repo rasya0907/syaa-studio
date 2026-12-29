@@ -2001,13 +2001,13 @@ pub struct ScriptBuf {
     pub text: String,
     pub analysis: analysis::AnalysisResult,
     pub show_diags: bool,
-    checked: Option<String>,
+    pub(crate) checked: Option<String>,
     checked_dom_rev: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pending_local: Option<PendingLocalAnalysis>,
     #[cfg(not(target_arch = "wasm32"))]
     pending_types: Option<luau::Pending>,
-    edited: Instant,
+    pub(crate) edited: Instant,
     /// Plugins' ScriptEditorService analysis results (line, message) and
     /// autocomplete items (label, text) for the text they were made for.
     plugin_diags: Vec<(i64, String)>,
@@ -2017,7 +2017,7 @@ pub struct ScriptBuf {
     addon_decorations: Vec<crate::addons::host::AddonLineDecoration>,
     addon_checked: Option<(String, u64)>,
     completions: Vec<(String, String)>,
-    autocomplete: autocomplete::State,
+    pub(crate) autocomplete: autocomplete::State,
     pub code_assist: code_assist::BufferState,
     active_snippet: Option<snippets::SnippetSession>,
     pub find: edit_ops::FindState,
@@ -2034,8 +2034,10 @@ pub struct ScriptBuf {
     pub(crate) last_cursor: (usize, usize),
     last_scroll_y: f32,
     last_content_size: egui::Vec2,
-    last_code_height: f32,
-    pending_scroll_y: Option<f32>,
+    pub(crate) last_code_height: f32,
+    pub(crate) pending_scroll_y: Option<f32>,
+    /// Screen position of the caret last frame (AI cursor follows it).
+    pub(crate) caret_screen: Option<egui::Pos2>,
     /// Accrued log-zoom from Ctrl+scroll / pinch, in font points pending:
     /// egui spreads one wheel notch over ~10 smoothed frames, so stepping
     /// per frame by sign alone zoomed ~10pt per notch.
@@ -2732,6 +2734,7 @@ impl Editor {
             last_content_size: egui::Vec2::ZERO,
             last_code_height: 0.0,
             pending_scroll_y: None,
+            caret_screen: None,
             font_zoom_accum: 0.0,
             touch_select_scroll: TouchSelectScrollState::default(),
             cached_galley: None,
@@ -3270,6 +3273,7 @@ impl Editor {
             last_content_size: egui::Vec2::ZERO,
             last_code_height: 0.0,
             pending_scroll_y: None,
+            caret_screen: None,
             font_zoom_accum: 0.0,
             touch_select_scroll: TouchSelectScrollState::default(),
             cached_galley: None,
@@ -5349,6 +5353,7 @@ impl Editor {
                             }
                         }
                         caret_rect = Some(at);
+                        buf.caret_screen = Some(at.min);
                         galley_pos = Some(out.galley_pos);
                         let keep_caret_visible = resp.changed()
                             || (keyboard_navigation && before_cursor != Some(c.primary.index))
