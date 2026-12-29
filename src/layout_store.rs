@@ -271,7 +271,7 @@ pub fn load() -> Option<Layout> {
         Ok(l) if l.version == VERSION => Some(l),
         Ok(_) => None,
         Err(e) => {
-            eprintln!("rustudio: ignoring {}: {e}", path().display());
+            eprintln!("Syaa Studio: ignoring {}: {e}", path().display());
             None
         }
     }

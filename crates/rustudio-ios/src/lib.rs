@@ -24,23 +24,23 @@ pub extern "C" fn rustudio_ios_main() -> c_int {
     rustudio_core::thermal::init();
     log::info!(
         target: "rustudio::ios",
-        "Starting Rustudio iOS (sid={})",
+        "Starting Syaa Studio iOS (sid={})",
         rustudio_core::android_telemetry::session_id(),
     );
     match rustudio::run() {
         Ok(()) => {
-            log::info!(target: "rustudio::ios", "Rustudio iOS exited cleanly");
+            log::info!(target: "rustudio::ios", "Syaa Studio iOS exited cleanly");
             rustudio_core::android_telemetry::flush_now();
             0
         }
         Err(error) => {
-            log::error!(target: "rustudio::ios", "Rustudio iOS startup or event loop failed: {error}");
+            log::error!(target: "rustudio::ios", "Syaa Studio iOS startup or event loop failed: {error}");
             rustudio_core::android_telemetry::flush_now();
-            let mut body = format!("Rustudio could not start:\n\n{error}");
+            let mut body = format!("Syaa Studio could not start:\n\n{error}");
             if let Some(log_path) = rustudio_core::diagnostics::path() {
                 body.push_str(&format!("\n\nDiagnostic log:\n{}", log_path.display()));
             }
-            rustudio_core::ios_ffi::alert("Rustudio failed to start", &body);
+            rustudio_core::ios_ffi::alert("Syaa Studio failed to start", &body);
             1
         }
     }

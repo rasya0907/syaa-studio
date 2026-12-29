@@ -39,7 +39,7 @@ fn templates() -> Result<&'static Templates, String> {
             .read_to_vec()
             .map_err(|e| e.to_string())?;
         if !verified(&b) {
-            return Err("Roblox changed the cage template. Check for a Rustudio update.".into());
+            return Err("Roblox changed the cage template. Check for a Syaa Studio update.".into());
         }
         let _ = crate::autosave::atomic_write_file(&path, &b);
         b

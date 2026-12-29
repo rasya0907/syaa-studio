@@ -513,7 +513,7 @@ impl Review {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(if self.sent {
-                    "Submitting to Roblox… Keep Rustudio open."
+                    "Submitting to Roblox… Keep Syaa Studio open."
                 } else {
                     "Checking the upload fee…"
                 });

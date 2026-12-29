@@ -38,7 +38,7 @@ fn flag(a: &J, k: &str, d: bool) -> bool {
 pub(super) fn path_arg(a: &J, k: &str) -> R<PathBuf> {
     let p = PathBuf::from(req(a, k)?);
     if !p.is_absolute() {
-        return Err(format!("\"{k}\" must be an absolute path (rustudio's working folder isn't the agent's)"));
+        return Err(format!("\"{k}\" must be an absolute path (Syaa Studio's working folder isn't the agent's)"));
     }
     Ok(p)
 }
@@ -742,7 +742,7 @@ impl Editor {
             None => {
                 #[cfg(target_arch = "wasm32")]
                 {
-                    return Err("Edit-mode Luau eval isn't available in Rustudio Web yet. Use set_properties / set_source / create_instance in edit mode, or start play and pass target \"server\" or \"client\".".into());
+                    return Err("Edit-mode Luau eval isn't available in Syaa Studio Web yet. Use set_properties / set_source / create_instance in edit mode, or start play and pass target \"server\" or \"client\".".into());
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -988,7 +988,7 @@ impl Editor {
                 return Err("Nothing was moved: services and the DataModel stay where they are".into());
             }
             if self.game.doc.dom.get_by_ref(r).map(|i| i.parent()) != Some(p) && self.game.doc.reparent(&[r], p) == 0 {
-                return Err("Nothing was moved: rustudio refused that parent".into());
+                return Err("Nothing was moved: Syaa Studio refused that parent".into());
             }
         }
         if let Some(n) = name {
@@ -2241,7 +2241,7 @@ impl Editor {
             Op::PixelInspect { uv, include_shader_probe, requested, start_seq } => {
                 if self.app_suspended {
                     return Some(ToolResult::error(
-                        "inspect_pixel is unavailable while Rustudio is in the background",
+                        "inspect_pixel is unavailable while Syaa Studio is in the background",
                     ));
                 }
                 if !*requested {
@@ -2281,19 +2281,19 @@ impl Editor {
                     Some(_) => {}
                 }
                 let output = self.mcp.output.text_since(*out_from, 200);
-                let mut r = ToolResult::json(&json!({ "error": "still running at the timeout; it keeps running in rustudio, its return values are dropped", "output": output }));
+                let mut r = ToolResult::json(&json!({ "error": "still running at the timeout; it keeps running in Syaa Studio, its return values are dropped", "output": output }));
                 r.is_error = true;
                 r
             }
             #[cfg(not(target_arch = "wasm32"))]
             Op::ShotPath { next, poses, dir, .. } => ToolResult::error(format!("shot_path ran out of time after {next} of {} frames (saved in {})", poses.len(), dir.display())),
             Op::Shot { .. } => ToolResult::error(if self.app_suspended {
-                "The screenshot didn't come back because Rustudio is in the background; bring Rustudio to the foreground and retry"
+                "The screenshot didn't come back because Syaa Studio is in the background; bring Syaa Studio to the foreground and retry"
             } else {
                 "The screenshot didn't come back"
             }),
             Op::Record(_) => ToolResult::error(if self.app_suspended {
-                "The recording stopped because Rustudio is in the background; bring Rustudio to the foreground and retry"
+                "The recording stopped because Syaa Studio is in the background; bring Syaa Studio to the foreground and retry"
             } else {
                 "The recording didn't finish in time"
             }),
@@ -2325,7 +2325,7 @@ impl Editor {
             Op::BgJson { label, .. } => ToolResult::error(format!("{label} timed out")),
             Op::Profile { .. } => ToolResult::error("Profile capture timed out"),
             Op::PixelInspect { .. } => ToolResult::error(if self.app_suspended {
-                "Pixel inspect timed out because Rustudio is in the background"
+                "Pixel inspect timed out because Syaa Studio is in the background"
             } else {
                 "Pixel inspect timed out waiting for the viewport frame"
             }),
@@ -2405,7 +2405,7 @@ impl Editor {
 
     fn mcp_inspect_pixel(&mut self, a: &J) -> R<Step> {
         if self.app_suspended {
-            return Err("Rustudio is in the background; bring it to the foreground and retry".into());
+            return Err("Syaa Studio is in the background; bring it to the foreground and retry".into());
         }
         let disp = self
             .game

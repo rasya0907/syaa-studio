@@ -68,7 +68,7 @@ impl eframe::App for WebShellApp {
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
-                        RichText::new("Rustudio Web")
+                        RichText::new("Syaa Studio Web")
                             .strong()
                             .size(14.5)
                             .color(Color32::from_rgb(235, 238, 244)),

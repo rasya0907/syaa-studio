@@ -705,11 +705,11 @@ impl Mcp {
         // Calls still queued or running get an answer.
         let pending = std::mem::take(&mut self.pending);
         for p in pending {
-            self.deliver_reply(p.reply, ToolResult::error("rustudio's MCP server was turned off"));
+            self.deliver_reply(p.reply, ToolResult::error("Syaa Studio's MCP server was turned off"));
         }
         let confirm = std::mem::take(&mut self.confirm);
         for (job, _, _) in confirm {
-            self.deliver_reply(job.reply, ToolResult::error("rustudio's MCP server was turned off"));
+            self.deliver_reply(job.reply, ToolResult::error("Syaa Studio's MCP server was turned off"));
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
@@ -864,7 +864,7 @@ impl crate::app::Editor {
         // Calls the person didn't answer in time.
         while self.mcp.confirm.front().is_some_and(|(_, _, at)| at.elapsed() > CONFIRM_TIMEOUT) {
             let (job, act, _) = self.mcp.confirm.pop_front().unwrap();
-            self.mcp_finish(job.reply, act, ToolResult::error("Nobody allowed this call in rustudio within 2 minutes (the MCP panel asks the person to allow writes)."));
+            self.mcp_finish(job.reply, act, ToolResult::error("Nobody allowed this call in Syaa Studio within 2 minutes (the MCP panel asks the person to allow writes)."));
         }
         let pending = std::mem::take(&mut self.mcp.pending);
         for mut p in pending {
@@ -909,7 +909,7 @@ impl crate::app::Editor {
         if allow {
             self.mcp_run(ctx, job, act);
         } else {
-            self.mcp_finish(job.reply, act, ToolResult::error("The person in rustudio declined this call."));
+            self.mcp_finish(job.reply, act, ToolResult::error("The person in Syaa Studio declined this call."));
         }
     }
 
@@ -921,7 +921,7 @@ impl crate::app::Editor {
     fn mcp_gate(&self, job: &Job) -> Result<bool, String> {
         let def = tools::find(&job.tool).ok_or_else(|| format!("Unknown tool {}", job.tool))?;
         let s = &self.mcp.settings;
-        let off = |g: Group| format!("The \"{}\" tool group is off in this rustudio window (top bar > MCP > Allowed tools).", g.label());
+        let off = |g: Group| format!("The \"{}\" tool group is off in this Syaa Studio window (top bar > MCP > Allowed tools).", g.label());
         if !s.groups.allows(def.group) {
             return Err(off(def.group));
         }

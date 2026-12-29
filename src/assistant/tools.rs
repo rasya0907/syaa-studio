@@ -541,7 +541,7 @@ pub(crate) fn execute_tool(ed: &mut Editor, ctx: &egui::Context, name: &str, arg
                     },
                 }
             } else {
-                ToolExec::err(format!("Unsupported tool '{other}' in Rustudio Assistant."))
+                ToolExec::err(format!("Unsupported tool '{other}' in Syaa Studio Assistant."))
             }
         }
     }

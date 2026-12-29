@@ -773,22 +773,22 @@ impl Editor {
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.set_min_width(brand_w);
-                            crate::icons::logo(ui, 26.0);
+                            crate::icons::logo(ui, 30.0);
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new("rustudio")
-                                    .size(17.5)
+                                RichText::new("Syaa Studio")
+                                    .size(18.0)
                                     .strong()
                                     .color(theme::text()),
                             );
                         },
                     );
                 } else {
-                    crate::icons::logo(ui, if compact { 24.0 } else { 26.0 });
+                    crate::icons::logo(ui, if compact { 26.0 } else { 30.0 });
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("rustudio")
-                            .size(if compact { 16.0 } else { 17.5 })
+                        RichText::new("Syaa Studio")
+                            .size(if compact { 16.5 } else { 18.0 })
                             .strong()
                             .color(theme::text()),
                     );

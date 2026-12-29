@@ -490,7 +490,7 @@ impl DevicePlay {
                         theme::accent().gamma_multiply(pulse),
                     );
                     ui.label(
-                        RichText::new("Listening for nearby Rustudio hosts on LAN")
+                        RichText::new("Listening for nearby Syaa Studio hosts on LAN")
                             .size(12.5)
                             .color(theme::text_dim()),
                     );
@@ -986,7 +986,7 @@ impl DevicePlay {
                         });
                     });
                     for (idx, step) in [
-                        "Open Rustudio on another device on the same Wi-Fi.",
+                        "Open Syaa Studio on another device on the same Wi-Fi.",
                         "Open Devices on the Start Page, choose Find computers, and pick this computer.",
                     ]
                     .into_iter()
@@ -2178,13 +2178,13 @@ impl DevicePlay {
         self.devices_refreshed_at = Some(Instant::now());
         self.cached_devices = vec![
             Computer {
-                name: "Rustudio - Dev-Workstation (49152)".into(),
+                name: "Syaa Studio - Dev-Workstation (49152)".into(),
                 addr: ([192, 168, 1, 42], 49152).into(),
                 addrs: vec![Ipv4Addr::new(192, 168, 1, 42)],
                 lobby: "preview1".into(),
             },
             Computer {
-                name: "Rustudio - MacBook-Pro (49153)".into(),
+                name: "Syaa Studio - MacBook-Pro (49153)".into(),
                 addr: ([192, 168, 1, 88], 49153).into(),
                 addrs: vec![Ipv4Addr::new(192, 168, 1, 88)],
                 lobby: "preview2".into(),

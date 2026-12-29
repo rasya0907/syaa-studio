@@ -816,7 +816,7 @@ impl MobileLayoutConfig {
         Self {
             version: SCHEMA_VERSION,
             name: "Default (Ergonomic)".into(),
-            author: "Rustudio".into(),
+            author: "Syaa Studio".into(),
             haptics_enabled: true,
             double_tap_focus: true,
             long_press_menu: true,

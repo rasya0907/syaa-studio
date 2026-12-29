@@ -256,7 +256,7 @@ fn peer_hello_sets_identity_and_place_title_syncs() {
     g.show_start_page();
     let listener = Listener::bind(([127, 0, 0, 1], 0).into()).unwrap();
     let pc = Computer {
-        name: "Rustudio - TestHost (12345)".into(),
+        name: "Syaa Studio - TestHost (12345)".into(),
         addr: listener.addr(),
         addrs: vec![Ipv4Addr::LOCALHOST],
         lobby: listener.invite(),

@@ -5,7 +5,7 @@ use egui::{Painter, Rect, Sense, Vec2};
 /// The same embedded artwork is used in the chrome and native window icon.
 const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/syaa-studio-256.png");
 /// Compact 64x64 December logo variant (~8 KB) used for the corner logo and window icon.
-const CHRISTMAS_LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rustudio-christmas-64.png");
+const CHRISTMAS_LOGO_PNG: &[u8] = include_bytes!("../assets/icons/syaa-studio-256.png");
 
 /// Recolor the regular app icon for the menu. Preserve its silhouette and
 /// use the original shading as opacity so the eyes and tile edges stay visible.
@@ -55,8 +55,8 @@ fn paint_logo_texture(p: &Painter, r: Rect, name: &'static str, tint: egui::Colo
 }
 
 pub fn logo(ui: &mut egui::Ui, size: f32) {
-    let festive = crate::christmas::is_active();
-    let sense = if festive { Sense::click() } else { Sense::hover() };
+    let festive = false;
+    let sense = Sense::hover();
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), sense);
     paint_logo(ui.painter(), r);
     if festive {

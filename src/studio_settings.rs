@@ -206,7 +206,7 @@ pub struct Def {
 
 /// The first page is also the default for a new dialog.
 pub const RUSTUDIO_PAGE: usize = 0;
-pub const PAGES: &[&str] = &["rustudio", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
+pub const PAGES: &[&str] = &["Syaa Studio", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2066,6 +2066,21 @@ impl Dialog {
         frame.show(ui, |ui| {
             ui.set_width((w - 32.0).max(160.0));
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+            ui.label(
+                egui::RichText::new("Pilih tema — tap langsung ganti & tersimpan:")
+                    .size(DESC_FONT)
+                    .strong()
+                    .color(c::text()),
+            );
+            let current = rustudio_core::rustudio_settings::addon_ui_theme();
+            ui.horizontal_wrapped(|ui| {
+                for (tid, name, _app) in crate::addons::ui_theme_choices() {
+                    if ui.selectable_label(tid == current, name).clicked() && tid != current {
+                        crate::addons::select_ui_theme(&tid);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
             ui.horizontal(|ui| {
                 if ui.small_button("Customize Theme…").clicked() {
                     self.open_theme_customizer_requested = true;
@@ -2456,7 +2471,7 @@ mod tests {
             out.textures_delta.clear();
         };
         draw(&mut dialog);
-        assert_eq!(PAGES[dialog.page], "rustudio");
+        assert_eq!(PAGES[dialog.page], "Syaa Studio");
         let first = dialog.hit(Hit::Page(RUSTUDIO_PAGE)).unwrap();
         let studio = PAGES.iter().position(|&p| p == "Studio").unwrap();
         assert!(first.bottom() < dialog.hit(Hit::Page(studio)).unwrap().top());

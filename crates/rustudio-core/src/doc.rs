@@ -1787,7 +1787,7 @@ fn write_binary<W: std::io::Write>(
 /// a binary file, the `<Meta>` elements of an XML one. Roblox's files say
 /// `ExplicitAutoJoints`: whether the joints between touching surfaces are in
 /// the file. Not a property of any class, so never written as one.
-const FILE_META: &str = "rustudio:FileMeta";
+const FILE_META: &str = "Syaa Studio:FileMeta";
 
 fn file_meta(dom: &WeakDom) -> Option<&rbx_dom_weak::types::Attributes> {
     match dom.root().properties.get(&ustr(FILE_META)) {

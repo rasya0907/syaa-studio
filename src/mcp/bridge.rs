@@ -70,14 +70,14 @@ impl Bridge {
             return list
                 .into_iter()
                 .find(|v| v["pid"].as_u64() == Some(pid))
-                .ok_or_else(|| format!("rustudio pid {pid} has no MCP on (closed, or MCP turned off); rustudio_windows lists the others"));
+                .ok_or_else(|| format!("Syaa Studio pid {pid} has no MCP on (closed, or MCP turned off); rustudio_windows lists the others"));
         }
         match list.len() {
-            0 => Err("No rustudio window has MCP on. Open rustudio and turn MCP on (the MCP button in the top bar, beside Collaborate).".into()),
+            0 => Err("No Syaa Studio window has MCP on. Open Syaa Studio and turn MCP on (the MCP button in the top bar, beside Collaborate).".into()),
             1 => Ok(list.into_iter().next().unwrap_or_default()),
             n => {
                 let open: Vec<String> = list.iter().map(|v| format!("{} ({})", v["pid"], v["title"].as_str().unwrap_or("?"))).collect();
-                Err(format!("{n} rustudio windows are open: {}. Pick one with rustudio_use_window first, so this client can't edit another one's place.", open.join(", ")))
+                Err(format!("{n} Syaa Studio windows are open: {}. Pick one with rustudio_use_window first, so this client can't edit another one's place.", open.join(", ")))
             }
         }
     }
@@ -101,9 +101,9 @@ impl Bridge {
                     }
                     Some(p) if sessions::list().iter().any(|v| v["pid"].as_u64() == Some(p)) => {
                         self.pid = Some(p);
-                        text(format!("Using rustudio pid {p}"), false)
+                        text(format!("Using Syaa Studio pid {p}"), false)
                     }
-                    Some(p) => text(format!("No rustudio window with pid {p} has MCP on"), true),
+                    Some(p) => text(format!("No Syaa Studio window with pid {p} has MCP on"), true),
                 }
             }
             _ => {
@@ -118,10 +118,10 @@ impl Bridge {
                 match post(port, &self.token, &msg) {
                     Ok(r) => match (r.get("result"), r.get("error")) {
                         (Some(res), _) => res.clone(),
-                        (_, Some(e)) => text(format!("rustudio: {}", e["message"].as_str().unwrap_or("error")), true),
-                        _ => text("rustudio sent an empty answer", true),
+                        (_, Some(e)) => text(format!("Syaa Studio: {}", e["message"].as_str().unwrap_or("error")), true),
+                        _ => text("Syaa Studio sent an empty answer", true),
                     },
-                    Err(e) => text(format!("rustudio pid {}: {e}", w["pid"]), true),
+                    Err(e) => text(format!("Syaa Studio pid {}: {e}", w["pid"]), true),
                 }
             }
         }
@@ -138,15 +138,15 @@ impl Bridge {
                 result(&id, json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": "rustudio", "title": "Rustudio", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Drives open Rustudio windows (a native Roblox Studio) live: the place tree, properties, scripts, Luau in edit / Play, Output, screenshots, MicroProfiler & Luau script profiling, Play / Stop, place files, asset uploading and Team Create. Calls go to one window: rustudio_windows lists them, rustudio_use_window picks one (else the only one, which the client then stays on). Paths are GetFullName paths. On a live Team Create place writes reach every collaborator; script edits sync automatically in Live Scripting mode or become drafts when Collaborative Editing is enabled (team_create_commit_drafts, then team_create_wait).",
+                    "serverInfo": { "name": "Syaa Studio", "title": "Syaa Studio", "version": env!("CARGO_PKG_VERSION") },
+                    "instructions": "Drives open Syaa Studio windows (a native Roblox Studio) live: the place tree, properties, scripts, Luau in edit / Play, Output, screenshots, MicroProfiler & Luau script profiling, Play / Stop, place files, asset uploading and Team Create. Calls go to one window: rustudio_windows lists them, rustudio_use_window picks one (else the only one, which the client then stays on). Paths are GetFullName paths. On a live Team Create place writes reach every collaborator; script edits sync automatically in Live Scripting mode or become drafts when Collaborative Editing is enabled (team_create_commit_drafts, then team_create_wait).",
                 }))
             }
             "ping" => result(&id, json!({})),
             "tools/list" => {
                 let mut tools = super::tools::list();
-                tools.push(json!({ "name": "rustudio_windows", "description": "Lists the open rustudio windows with MCP on (pid, title, place, mode, url) and which one calls go to.", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } }));
-                tools.push(json!({ "name": "rustudio_use_window", "description": "Sends the following calls to the rustudio window with this pid  Without a pick, calls go to the only window open and stay on it; with several open, pick one first.", "inputSchema": { "type": "object", "properties": { "pid": { "type": "integer" } } }, "annotations": { "readOnlyHint": true } }));
+                tools.push(json!({ "name": "rustudio_windows", "description": "Lists the open Syaa Studio windows with MCP on (pid, title, place, mode, url) and which one calls go to.", "inputSchema": { "type": "object", "properties": {} }, "annotations": { "readOnlyHint": true } }));
+                tools.push(json!({ "name": "rustudio_use_window", "description": "Sends the following calls to the Syaa Studio window with this pid  Without a pick, calls go to the only window open and stay on it; with several open, pick one first.", "inputSchema": { "type": "object", "properties": { "pid": { "type": "integer" } } }, "annotations": { "readOnlyHint": true } }));
                 result(&id, json!({ "tools": tools }))
             }
             "tools/call" => {

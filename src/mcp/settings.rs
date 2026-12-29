@@ -184,7 +184,7 @@ impl McpSettings {
             .and_then(|t| match serde_json::from_str::<McpSettings>(&t) {
                 Ok(s) => Some(s),
                 Err(e) => {
-                    eprintln!("rustudio: ignoring the MCP settings ({e})");
+                    eprintln!("Syaa Studio: ignoring the MCP settings ({e})");
                     None
                 }
             });
@@ -214,7 +214,7 @@ impl McpSettings {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(file) = file.filter(|_| migrate) {
             if let Err(e) = s.save(file) {
-                eprintln!("rustudio: could not persist MCP settings migration ({e})");
+                eprintln!("Syaa Studio: could not persist MCP settings migration ({e})");
             }
         }
         s

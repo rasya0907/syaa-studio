@@ -242,7 +242,7 @@ impl DeviceSim {
     pub fn save_custom(&self) {
         if self.persist {
             if let Err(e) = devices::save_custom(&devices::custom_path(), &self.custom) {
-                eprintln!("rustudio: Device Simulator: can't save custom devices: {e}");
+                eprintln!("Syaa Studio: Device Simulator: can't save custom devices: {e}");
             }
         }
     }

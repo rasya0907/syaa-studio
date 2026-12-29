@@ -20,7 +20,7 @@ use crate::asset_manager::ImportItem;
 /// under the 32 MiB the web relay takes in one message (scripts/mcp-relay.mjs).
 const MAX_BYTES: usize = 20 << 20;
 
-const UNREADABLE: &str = "Paths are read on the device rustudio runs on, with rustudio's own permissions; if it can't reach the file, pass its content as a data: URI (data:image/png;base64,...)";
+const UNREADABLE: &str = "Paths are read on the device Syaa Studio runs on, with Syaa Studio's own permissions; if it can't reach the file, pass its content as a data: URI (data:image/png;base64,...)";
 
 fn unsupported(what: &str) -> String {
     format!("Unsupported file format for {what} (supported: png, jpg, jpeg, bmp, tga, mp3, ogg, wav, flac, rbxm, rbxmx, fbx, obj, gltf, glb)")
@@ -174,7 +174,7 @@ impl Resolver for Checked {
         match found.iter().find(|a| !(self.allowed)(a.ip())) {
             Some(a) => Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
-                format!("{} is at {}, a private or local address: rustudio doesn't download from those for an agent", uri.host().unwrap_or("the host"), a.ip()),
+                format!("{} is at {}, a private or local address: Syaa Studio doesn't download from those for an agent", uri.host().unwrap_or("the host"), a.ip()),
             )
             .into()),
             None => Ok(found),

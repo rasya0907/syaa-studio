@@ -618,13 +618,13 @@ impl Popped {
             return t.clone();
         }
         if let Some(t) = crate::addons::panel_title_for_tab_key(&self.key) {
-            return format!("{t} — rustudio");
+            return format!("{t} — Syaa Studio");
         }
         if let Some(t) = crate::plugin_host::widgets_ui::window_title(&self.key) {
             return t;
         }
         let base = self.key.split('-').next().unwrap_or(&self.key);
-        format!("{} — rustudio", placement(base).title)
+        format!("{} — Syaa Studio", placement(base).title)
     }
     pub fn builder(&self) -> egui::ViewportBuilder {
         let mut b = egui::ViewportBuilder::default()

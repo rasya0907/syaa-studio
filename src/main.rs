@@ -65,9 +65,9 @@ fn main() -> eframe::Result<()> {
     rustudio_core::profiler::set_build(option_env!("RUSTUDIO_GIT_SHA").unwrap_or(""));
     let result = rustudio::run();
     match &result {
-        Ok(()) => log::info!("Rustudio exited"),
+        Ok(()) => log::info!("Syaa Studio exited"),
         Err(error) => {
-            log::error!("Rustudio startup or event loop failed: {error}");
+            log::error!("Syaa Studio startup or event loop failed: {error}");
             if should_show_startup_dialog() {
                 show_startup_error(error);
             }

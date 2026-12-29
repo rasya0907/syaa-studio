@@ -881,7 +881,7 @@ where
     let uploaded = match api.upload_asset_ex(&AssetUploadRequest {
         asset_type: "Animation",
         display_name: &job.display_name,
-        description: "Re-uploaded with Rustudio",
+        description: "Re-uploaded with Syaa Studio",
         group_id,
         asset_id: None,
         expected_price: None,
@@ -1701,7 +1701,7 @@ impl Editor {
                                                 .upload_asset_ex_async(&AssetUploadRequest {
                                                     asset_type: "Animation",
                                                     display_name: &job.display_name,
-                                                    description: "Re-uploaded with Rustudio",
+                                                    description: "Re-uploaded with Syaa Studio",
                                                     group_id,
                                                     asset_id: None,
                                                     expected_price: None,

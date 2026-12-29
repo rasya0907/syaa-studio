@@ -144,7 +144,7 @@ impl ToolImpl {
     }
 }
 
-pub const TOOL_IMPLS: &[(&str, &str)] = &[("rustudio", "rustudio's"), ("roblox", "Roblox's")];
+pub const TOOL_IMPLS: &[(&str, &str)] = &[("rustudio", "Syaa Studio's"), ("roblox", "Roblox's")];
 
 /// Duplicated Studio tools that can use either rustudio's native
 /// implementation or Roblox's built-in plugin when built-in plugins are on.
@@ -314,6 +314,22 @@ impl BuiltinToolChoices {
 }
 
 pub const OPTS: &[Opt] = &[
+    Opt {
+        key: "addon_ui_theme",
+        cat: "Appearance",
+        label: "Tema UI (UI theme)",
+        desc: "Color theme for Syaa Studio's editor UI (built-in or from an installed addon). Applies immediately.",
+        env: "RUSTUDIO_UI_THEME",
+        kind: OptKind::UiTheme,
+    },
+    Opt {
+        key: "addon_script_theme",
+        cat: "Appearance",
+        label: "Script syntax theme",
+        desc: "Syntax highlighting and chrome theme for the Script Editor ('Studio Settings' uses Roblox Studio Settings colors). Applies immediately.",
+        env: "RUSTUDIO_SCRIPT_THEME",
+        kind: OptKind::ScriptTheme,
+    },
     Opt { key: "quality", cat: "Performance", label: "Graphics quality", desc: "Automatic adjusts the viewport quality level using recent frame times. Manual uses the settings below.", env: "RUSTUDIO_PERF_QUALITY", kind: OptKind::Choice(&[("manual", "Manual"), ("automatic", "Automatic")]) },
     Opt { key: "resolution", cat: "Performance", label: "3D resolution", desc: "Scales the 3D scene while keeping editor text sharp. The biggest saving on a weak graphics chip: 50% draws a quarter of the pixels.", env: "RUSTUDIO_PERF_RESOLUTION", kind: OptKind::Choice(&[("100", "100%"), ("75", "75%"), ("50", "50%"), ("33", "33%"), ("25", "25%")]) },
     Opt { key: "detail", cat: "Performance", label: "Shading detail", desc: "Medium drops sky reflections and extra lighting work; Low also drops material maps, the light grid, local lights and multisample anti-aliasing (as Studio's lower quality levels do), keeping sun, shadow and ambient. The biggest saving on a weak graphics chip.", env: "RUSTUDIO_PERF_DETAIL", kind: OptKind::Choice(&[("high", "High"), ("medium", "Medium"), ("low", "Low")]) },
@@ -433,7 +449,7 @@ pub const OPTS: &[Opt] = &[
         key: "keep_mouse_in_app",
         cat: "Interface",
         label: "Keep mouse in app",
-        desc: "Keep a connected mouse inside Rustudio while editing and playing. Touch the screen to release it. Move the mouse to resume.",
+        desc: "Keep a connected mouse inside Syaa Studio while editing and playing. Touch the screen to release it. Move the mouse to resume.",
         env: "RUSTUDIO_KEEP_MOUSE_IN_APP",
         kind: OptKind::Bool,
     },
@@ -599,7 +615,7 @@ pub const OPTS: &[Opt] = &[
         key: "core_scripts",
         cat: "Play",
         label: "Roblox's CoreScripts",
-        desc: "Play runs Roblox's own CoreScripts and CorePackages from Studio's data model patch (in-game chat, top bar, player list and escape menu) when installed, falling back to rustudio's built-in UI when absent or turned off. Defaults off on 2 GB iOS devices to stay within Jetsam memory limits. Next Play.",
+        desc: "Play runs Roblox's own CoreScripts and CorePackages from Studio's data model patch (in-game chat, top bar, player list and escape menu) when installed, falling back to Syaa Studio's built-in UI when absent or turned off. Defaults off on 2 GB iOS devices to stay within Jetsam memory limits. Next Play.",
         env: "RUSTUDIO_CORE_SCRIPTS",
         kind: OptKind::Bool,
     },
@@ -615,7 +631,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_toolbox",
         cat: "Plugins",
         label: "Toolbox",
-        desc: "Use rustudio's native Toolbox or Roblox's built-in Toolbox plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native Toolbox or Roblox's built-in Toolbox plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_TOOLBOX",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -623,7 +639,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_terrain_editor",
         cat: "Plugins",
         label: "Terrain Editor",
-        desc: "Use rustudio's native Terrain Editor or Roblox's built-in TerrainEditor plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native Terrain Editor or Roblox's built-in TerrainEditor plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_TERRAIN_EDITOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -631,7 +647,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_draggers",
         cat: "Plugins",
         label: "Select / Move / Scale / Rotate",
-        desc: "Use rustudio's native viewport tools or Roblox's built-in Select, Move, Scale and Rotate dragger plugins. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native viewport tools or Roblox's built-in Select, Move, Scale and Rotate dragger plugins. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_DRAGGERS",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -639,7 +655,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_view_selector",
         cat: "Plugins",
         label: "View cube",
-        desc: "Use rustudio's native viewport orientation cube or Roblox's built-in ViewSelector plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native viewport orientation cube or Roblox's built-in ViewSelector plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_VIEW_SELECTOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -647,7 +663,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_rig_builder",
         cat: "Plugins",
         label: "Character / Rig Builder",
-        desc: "Use rustudio's native Character builder or Roblox's built-in RigGenerator plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native Character builder or Roblox's built-in RigGenerator plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_RIG_BUILDER",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -655,7 +671,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_material_picker",
         cat: "Plugins",
         label: "Material Picker",
-        desc: "Use rustudio's native Material picker or Roblox's built-in MaterialPicker plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native Material picker or Roblox's built-in MaterialPicker plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_MATERIAL_PICKER",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -663,7 +679,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_animation_editor",
         cat: "Plugins",
         label: "Animation Editor",
-        desc: "Use rustudio's native Animation Editor or Roblox's built-in AnimationClipEditor plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native Animation Editor or Roblox's built-in AnimationClipEditor plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_ANIMATION_EDITOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -671,7 +687,7 @@ pub const OPTS: &[Opt] = &[
         key: "builtin_ui_editor",
         cat: "Plugins",
         label: "UI Editor",
-        desc: "Use rustudio's native 2D GUI gizmos or Roblox's built-in UIEditor plugin. Applies when opening a place or restarting.",
+        desc: "Use Syaa Studio's native 2D GUI gizmos or Roblox's built-in UIEditor plugin. Applies when opening a place or restarting.",
         env: "RUSTUDIO_BUILTIN_UI_EDITOR",
         kind: OptKind::Choice(TOOL_IMPLS),
     },
@@ -706,22 +722,6 @@ pub const OPTS: &[Opt] = &[
         desc: "Show the quick-action and Luau snippet bar (Undo/Redo, Tab, brackets, local/end, Copy/Cut/Paste, Hide Keyboard) at the bottom of the Script Editor on touch devices and Mobile UI.",
         env: "RUSTUDIO_SCRIPT_BOTTOM_TOOLBAR",
         kind: OptKind::Bool,
-    },
-    Opt {
-        key: "addon_ui_theme",
-        cat: "Addons",
-        label: "UI theme",
-        desc: "Color theme for rustudio's editor UI (built-in or from an installed addon). Applies immediately.",
-        env: "RUSTUDIO_UI_THEME",
-        kind: OptKind::UiTheme,
-    },
-    Opt {
-        key: "addon_script_theme",
-        cat: "Addons",
-        label: "Script syntax theme",
-        desc: "Syntax highlighting and chrome theme for the Script Editor ('Studio Settings' uses Roblox Studio Settings colors). Applies immediately.",
-        env: "RUSTUDIO_SCRIPT_THEME",
-        kind: OptKind::ScriptTheme,
     },
     Opt {
         key: "addon_icon_pack",
@@ -767,14 +767,14 @@ pub const OPTS: &[Opt] = &[
         key: "update_check",
         cat: "Updates",
         label: "Check for updates on start",
-        desc: "Looks for a newer rustudio release on GitHub when rustudio starts. Takes effect at the next start.",
+        desc: "Looks for a newer Syaa Studio release on GitHub when Syaa Studio starts. Takes effect at the next start.",
         env: "RUSTUDIO_NO_UPDATE_CHECK",
         kind: OptKind::Bool,
     },
 ];
 
 pub fn opt(key: &str) -> &'static Opt {
-    OPTS.iter().find(|o| o.key == key).expect("rustudio option")
+    OPTS.iter().find(|o| o.key == key).expect("Syaa Studio option")
 }
 
 // ------------------------------------------------------------------ store
@@ -832,7 +832,7 @@ pub fn init(persist: bool) {
         .and_then(|t| match serde_json::from_str::<serde_json::Map<String, Value>>(&t) {
             Ok(m) => Some(m),
             Err(e) => {
-                eprintln!("rustudio: ignoring {}: {e}", f.display());
+                eprintln!("Syaa Studio: ignoring {}: {e}", f.display());
                 None
             }
         })
@@ -1482,7 +1482,7 @@ pub fn resolve_tool_impl(env: Option<&str>, saved: Option<&Value>) -> ToolImpl {
             {
                 ToolImpl::Rustudio
             } else {
-                eprintln!("rustudio: unknown tool choice {v:?} (rustudio|roblox), using rustudio");
+                eprintln!("Syaa Studio: unknown tool choice {v:?} (rustudio|roblox), using rustudio");
                 ToolImpl::Rustudio
             }
         }
@@ -1707,7 +1707,7 @@ pub fn weak_gpu() -> bool {
 fn choice_default(key: &str) -> Option<&'static str> {
     match key {
         "vim_cursor" => return Some("block"),
-        "rotation_lock" => return Some("auto"),
+        "rotation_lock" => return Some("landscape"),
         "virtual_mouse_sensitivity" | "virtual_mouse_scroll_speed" => return Some("1.0x"),
         _ => {}
     }
@@ -1986,7 +1986,7 @@ pub fn has_saved_rotation_lock() -> bool {
 
 /// Persists the orientation / rotation lock mode (`0..=3`) and flushes to disk.
 pub fn set_rotation_lock_mode(mode: u8) {
-    set_choice("rotation_lock", rotation_lock_mode_to_id(mode), "auto");
+    set_choice("rotation_lock", rotation_lock_mode_to_id(mode), "landscape");
     flush();
 }
 

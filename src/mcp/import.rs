@@ -54,7 +54,7 @@ impl Editor {
             (false, false) => return Err("Pass \"file\" (an absolute path) or \"data\" with \"name\"".into()),
             (true, false) => {
                 if cfg!(target_arch = "wasm32") {
-                    return Err("rustudio in a browser has no files: pass \"data\" and \"name\"".into());
+                    return Err("Syaa Studio in a browser has no files: pass \"data\" and \"name\"".into());
                 }
                 let file = path_arg(a, "file")?;
                 let run = {
@@ -64,7 +64,7 @@ impl Editor {
                         let res = match std::fs::metadata(&file).and_then(|m| if m.is_file() { std::fs::File::open(&file).map(|_| true) } else { Ok(false) }) {
                             Ok(true) => asset_import::import_local_file(&file, target),
                             Ok(false) => Err(format!("{} isn't a file", file.display())),
-                            Err(e) => Err(format!("{}: {e}. The path is read by rustudio on the device it runs on; pass \"data\" and \"name\" if it can't reach the file", file.display())),
+                            Err(e) => Err(format!("{}: {e}. The path is read by Syaa Studio on the device it runs on; pass \"data\" and \"name\" if it can't reach the file", file.display())),
                         };
                         let _ = tx.send(res);
                     }

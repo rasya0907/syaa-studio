@@ -392,10 +392,10 @@ fn props_src(props: &[(String, String)]) -> String {
 pub fn generate(base: &Document, others: &[(&str, &Document)]) -> String {
     let bt = table(base);
     let mut s = String::new();
-    s.push_str("//! Studio's generic templates as rustudio builds them offline: generated\n");
+    s.push_str("//! Studio's generic templates as Syaa Studio builds them offline: generated\n");
     s.push_str("//! by `start_page::tests::generate_builtin_templates` from the DataModels\n");
     s.push_str("//! Studio holds after opening each template place (File >\n");
-    s.push_str("//! Save to File As). Only the values rustudio's class defaults don't give\n");
+    s.push_str("//! Save to File As). Only the values Syaa Studio's class defaults don't give\n");
     s.push_str("//! are listed. Regenerate rather than edit.\n\n");
     s.push_str("use super::templates::{Inst, Patch, V::*};\n\n");
     s.push_str("pub(super) static BASEPLATE: &[Inst] = &[\n");

@@ -39,7 +39,7 @@ pub(super) struct Computer {
 
 impl Computer {
     pub fn display_name(&self) -> &str {
-        let name = self.name.strip_prefix("Rustudio - ").unwrap_or(&self.name);
+        let name = self.name.strip_prefix("Syaa Studio - ").unwrap_or(&self.name);
         name.strip_suffix(&format!(" ({})", self.addr.port()))
             .unwrap_or(name)
     }
@@ -270,7 +270,7 @@ mod platform {
             this.events = Some(this.daemon.browse(JOIN).map_err(|e| e.to_string())?);
             let name = advertised_name();
             let port = listener.addr().port();
-            let label = format!("Rustudio - {name} ({port})");
+            let label = format!("Syaa Studio - {name} ({port})");
             let service = ServiceInfo::new(
                 TYPE,
                 &label,

@@ -693,7 +693,7 @@ fn suite_row(ui: &mut egui::Ui, item: &SuiteItem, alt: bool, actions: &mut Vec<S
         });
         if item.overridden_by_roblox {
             ui.label(
-                RichText::new("Using Roblox's built-in plugin (change in Studio Settings > rustudio)")
+                RichText::new("Using Roblox's built-in plugin (change in Studio Settings > Syaa Studio)")
                     .small()
                     .color(theme::warn()),
             );

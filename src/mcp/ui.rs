@@ -570,9 +570,9 @@ impl Editor {
             .inner_margin(egui::Margin { left: 14, right: 12, top: 4, bottom: 10 })
             .show(ui, |ui| {
                 #[cfg(target_arch = "wasm32")]
-                let title = "Rustudio Web";
+                let title = "Syaa Studio Web";
                 #[cfg(not(target_arch = "wasm32"))]
-                let title = "Rustudio MCP";
+                let title = "Syaa Studio MCP";
                 ui.add(egui::Label::new(RichText::new(title).strong().size(13.0).color(theme::text())).truncate());
                 ui.add_space(4.0);
                 let pill_bg = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 32);
@@ -914,9 +914,9 @@ impl Editor {
             if cfg!(any(target_os = "ios", target_os = "android")) || rustudio_core::rustudio_settings::mobile_ui() {
                 ui.add_space(10.0);
                 let hint = if cfg!(target_arch = "wasm32") {
-                    "Keep Rustudio Web in the foreground while an agent calls tools (iOS pauses background tabs)."
+                    "Keep Syaa Studio Web in the foreground while an agent calls tools (iOS pauses background tabs)."
                 } else {
-                    "Keep Rustudio in the foreground while an agent calls tools (mobile OSes pause background apps)."
+                    "Keep Syaa Studio in the foreground while an agent calls tools (mobile OSes pause background apps)."
                 };
                 info_banner(ui, hint);
             }

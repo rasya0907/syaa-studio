@@ -139,7 +139,7 @@ pub fn panel(ui: &mut egui::Ui, sim: &DeviceSim) -> Vec<String> {
     });
     top.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.add_enabled(false, egui::Button::new("Edit mappings"))
-            .on_disabled_hover_text("The key map is fixed in Rustudio");
+            .on_disabled_hover_text("The key map is fixed in Syaa Studio");
     });
     let sep = full.min.y + 39.0;
     ui.painter().hline(full.x_range(), sep, Stroke::new(1.0, theme::divider()));

@@ -208,7 +208,7 @@ pub fn spawn_background_install_if_missing() {
                 install_dir().display()
             )),
             Err(e) => post(true, format!(
-                "Couldn't download Studio's built-in content: {e}. Will retry automatically on resume or Play, or run `rustudio --install-studio-content`."
+                "Couldn't download Studio's built-in content: {e}. Will retry automatically on resume or Play, or restart Syaa Studio to retry."
             )),
         }
         BG_INSTALL_IN_FLIGHT.store(false, Ordering::Release);

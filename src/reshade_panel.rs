@@ -43,9 +43,9 @@ impl Editor {
 
     pub fn reshade_panel_ui(&mut self, ui: &mut egui::Ui) {
         let why = if cfg!(target_arch = "wasm32") {
-            "Effects don't run in the browser yet. rustudio for Linux, Windows and macOS has them."
+            "Effects don't run in the browser yet. Syaa Studio for Linux, Windows and macOS has them."
         } else {
-            "Effects don't run on phones and tablets yet. rustudio for Linux, Windows and macOS has them."
+            "Effects don't run on phones and tablets yet. Syaa Studio for Linux, Windows and macOS has them."
         };
         notice(ui, "color-filter", "Not available here", why, |_| {});
     }
@@ -794,11 +794,11 @@ mod desktop {
             return;
         }
         egui::Window::new("About ReShade Effects").open(open).collapsible(false).default_width(430.0).show(ctx, |ui| {
-            ui.label("rustudio runs effects written in the ReShade FX language. It has its own compiler and renderer for them.");
+            ui.label("Syaa Studio runs effects written in the ReShade FX language. It has its own compiler and renderer for them.");
             ui.add_space(4.0);
-            ui.label("rustudio is not affiliated with ReShade or endorsed by it.");
+            ui.label("Syaa Studio is not affiliated with ReShade or endorsed by it.");
             ui.add_space(4.0);
-            ui.label("Effects come from their authors, each with a licence of its own. rustudio brings none.");
+            ui.label("Effects come from their authors, each with a licence of its own. Syaa Studio brings none.");
             ui.add_space(6.0);
             ui.hyperlink_to("ReShade", "https://reshade.me");
             ui.hyperlink_to("reshade-shaders on GitHub", EFFECTS_URL);
