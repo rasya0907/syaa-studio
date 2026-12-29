@@ -1,248 +1,179 @@
 <p align="center">
-  <img src="assets/icons/syaa-studio-256.png" width="128" alt="Syaa Studio icon">
+  <img src="assets/icons/syaa-hub-banner.png" width="640" alt="Syaa Hub">
+</p>
+
+<p align="center">
+  <img src="assets/icons/syaa-studio-256.png" width="120" alt="Syaa Studio icon">
 </p>
 
 <h1 align="center">Syaa Studio</h1>
 
-<p align="center"><b>Editor Roblox Studio native buat Android, dari Syaa Hub.</b></p>
-
-> **Syaa Studio adalah fork open source dari [rustudio](https://github.com/rustudio-org/rustudio)**
-> (upstream commit `7f68735`), dilisensikan di bawah [GPL-3.0](LICENSE) yang sama.
-> Seluruh kredit engine/editor untuk proyek rustudio dan kontributornya; lihat
-> [CREDITS.md](CREDITS.md). Syaa Studio tidak berafiliasi dengan Roblox Corporation
-> maupun rustudio. README asli upstream ada di bawah pernyataan ini.
->
-> **Perubahan fork ini (UI/rebrand):** nama app "Syaa Studio", package id Android
-> `id.syaahub.studio`, ikon Syaa Studio, 8 tema bawaan baru (Syaa Hub sebagai
-> default, Liquid Glass, Dark Neon, Claymorphism, Neo-Brutalism, Minimal Swiss,
-> Gradient Mesh, Formal Corporate), telemetry mobile opt-in (default mati),
-> dan update checker default mati sampai fork ini punya feed rilis sendiri.
-> Relay MCP masih memakai upstream untuk sementara.
-
----
+<p align="center"><b>Roblox Studio native di HP kamu. Build, share, create — together.</b></p>
 
 <p align="center">
-  <img src="assets/icons/rustudio-256.png" width="128" alt="rustudio icon">
+  <img src="https://img.shields.io/badge/Platform-Android%20arm64-3DDC84?logo=android&logoColor=white" alt="Android arm64">
+  <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0">
+  <img src="https://img.shields.io/badge/MCP-81%20tools-2447E0" alt="MCP 81 tools">
+  <img src="https://img.shields.io/badge/Themes-16%20built--in-F4EAD8" alt="16 themes">
+  <img src="https://img.shields.io/badge/Powered%20by-Syaa%20Hub-0B0B10" alt="Powered by Syaa Hub">
 </p>
 
-<h1 align="center">rustudio</h1>
+**Syaa Studio** adalah editor Roblox Studio native buat Android dari
+**Syaa Hub**: buka, edit, dan simpan place langsung dari HP, tekan Play dan
+jalankan dengan Luau, physics, karakter, dan GUI beneran — tanpa PC, tanpa
+Wine. Default landscape 16:9, UI sentuh penuh, 16 tema bawaan, dan bisa
+dikendalikan AI lewat MCP.
 
-<p align="center">
-  <a href="https://web.rustudio.org"><img src="https://img.shields.io/badge/Web-web.rustudio.org-26bdfd?logo=webassembly&logoColor=white" alt="Open Rustudio Web"></a>
-  <a href="https://web.rustudio.org/mobile"><img src="https://img.shields.io/badge/Mobile-Android%20%26%20iOS-3DDC84?logo=android&logoColor=white" alt="Download Rustudio for Android and iOS"></a>
-  <a href="https://discord.gg/pdVZpADpWr"><img src="https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white" alt="Join the rustudio Discord"></a>
-  <a href="https://ko-fi.com/beebit"><img src="https://img.shields.io/badge/Ko--fi-support%20rustudio-FF5E5B?logo=ko-fi&logoColor=white" alt="Support rustudio on Ko-fi"></a>
-</p>
+> Syaa Studio adalah fork open source dari
+> [rustudio](https://github.com/rustudio-org/rustudio), dilisensikan di bawah
+> [GPL-3.0](LICENSE) yang sama. Seluruh kredit engine/editor untuk proyek
+> rustudio dan kontributornya — lihat [CREDITS.md](CREDITS.md) dan
+> [README upstream](docs/UPSTREAM-README.md). Syaa Studio tidak berafiliasi
+> dengan Roblox Corporation maupun rustudio.
 
-**A native Linux, Windows, macOS, Android, iOS & Web Roblox Studio, written in Rust.** Open, edit and save
-Roblox places, press Play and run them with real Luau, physics, characters
-and GUIs, without Wine.
+## Fitur utama
 
-> **Official repository:** [github.com/rustudio-org/rustudio](https://github.com/rustudio-org/rustudio) is the only official source and release page for rustudio. Official mobile builds (Android & iOS) are also linked from [web.rustudio.org/mobile](https://web.rustudio.org/mobile), and the browser build runs at [web.rustudio.org](https://web.rustudio.org). Forks and redistributed builds must comply with the [GPL-3.0 license](LICENSE), preserve copyright attribution, and state any modifications.
+- **Editor penuh di HP** — Explorer, Properties, Output, Asset Manager,
+  move/scale/rotate, terrain brushes, Animation Editor, Command Palette,
+  undo/redo, dan shortcut ala Studio.
+- **Play beneran** — Play/Run dengan server + client terpisah, multi-client
+  playtesting, Device Simulator, dan remotes.
+- **Script editor** — syntax highlighting, autocomplete Code Assist, mode Vim
+  opsional, inspector bytecode Luau.
+- **File & sync** — `.rbxl`/`.rbxlx` place, `.rbxm`/`.rbxmx` model, import
+  FBX/OBJ, project folder dan File Sync ala Rojo/Argon.
+- **Akun Roblox & Team Create** — buka, simpan, publish place, DataStore,
+  dan join Team Create live. Login lewat browser/cross-device sign-in;
+  jangan pernah tempel cookie `.ROBLOSECURITY` ke aplikasi pihak ketiga.
+- **Mobile-first** — default landscape 16:9, Virtual Cursor, floating
+  keyboard, pinch-to-scale, support keyboard/mouse USB & Bluetooth.
+- **Privasi** — telemetry mobile opt-in (default mati), update checker
+  upstream mati sampai fork ini punya feed rilis sendiri.
 
-![Editing a place in rustudio](docs/images/editor.png)
+## Tema: lengkap, lebih lengkap dari aslinya
 
-![Playing a test place in rustudio](docs/images/play-mode.png)
+Ganti tampilan di **Settings > Appearance > Tema UI** — semua tema tampil
+dengan preview swatch warna, tap langsung ganti dan tersimpan. Total
+**16 tema UI bawaan**: 8 tema Syaa Hub baru plus semua tema upstream tetap
+dipertahankan.
 
-![The rustudio home screen](docs/images/home.png)
+| Tema Syaa Hub | Karakter |
+| --- | --- |
+| **Syaa Hub** (default) | Hitam, cream, royal blue, aksen blue-chrome |
+| Liquid Glass | Kaca bening, aksen biru muda |
+| Dark Neon | Gelap dengan glow neon |
+| Claymorphism | Lembut, membulat, pastel |
+| Neo-Brutalism | Kontras keras, border tegas |
+| Minimal Swiss | Bersih, tipografi kuat |
+| Gradient Mesh | Gradasi warna mengalir |
+| Formal Corporate | Rapi dan profesional |
 
-> This project is still early, so please please help!! Contributions are super welcome. Come hang out, ask for help or report bugs on the [Discord](https://discord.gg/pdVZpADpWr), or support development on [Ko-fi](https://ko-fi.com/beebit).
+Tema upstream yang tetap ada: Studio Dark, Studio Light, Catppuccin Mocha,
+One Dark Pro, Rosé Pine, Rose Vampire, Retro 2013, dan High Contrast —
+masing-masing lengkap dengan tema script pasangannya.
 
-## Features
+## MCP: support semua AI
 
-- **Editor:** Explorer, Properties, Output, Asset Manager, move/scale/rotate
-  tools, native 2D `ScreenGui` editing gizmos, Animation Editor (with Split
-  View), terrain brushes, pop-out panels, Command Palette, Auto-Recovery,
-  undo/redo, cross-platform Roblox Studio clipboard interop, and Studio's menus
-  and shortcuts.
-- **Script Editor:** syntax highlighting, Roblox Studio Code Assist
-  autocomplete (`Alt+\`), optional Vim mode, and a live Luau Bytecode &
-  Native CodeGen inspector.
-- **Mobile & Touch:** official native Android and iOS apps plus a touch-ready
-  Web UI, with a dedicated Mobile UI, Virtual Cursor (Box & Full-Screen
-  Trackpad modes), floating Virtual Keyboard, two-gizmo & pinch-to-scale touch
-  editing, and USB/Bluetooth keyboard and mouse support.
-- On Android and iOS, tap **Tab** next to **AI** to open Google. Tap the
-  address bar to enter another HTTPS site or **Home** to return to Google.
-  Switch to **Scripts** and back to **Tab** to continue on the same page.
-  Website sign-in is separate from your Rustudio account.
-- **Files & File Sync:** `.rbxl` / `.rbxlx` places, `.rbxm` / `.rbxmx` models,
-  FBX/OBJ import, Rojo/Argon-style project folders (`File > Save as Project Folder…`),
-  and live Rojo/Argon File Sync (including in Team Create sessions).
-- **Export** — Select one or more objects and choose **File > Export Model and Assets (.zip)**.
-  The ZIP contains `model.rbxm`, available media grouped by type, and a
-  `manifest.json` mapping properties to files or download errors. The model keeps
-  its original asset references. For individual files, right-click an instance
-  in Explorer and open **Save / Export**. Media stays in its original format.
-- **Play, Multi-Client & Server Authority:** Play / Run with separate server
-  and client, **Server & Clients** local multi-client playtesting (`0–8`
-  simulated players), **Server Authority** (60 Hz fixed simulation, client
-  prediction, rollback, and instance stitching), Device Simulator, remotes,
-  physics following Studio's solver, R15/R6 characters, sounds, tweens, 2D and
-  3D GUIs, and teleports between places of the same experience.
-- **Luau:** the real Luau VM with most of the engine API real games use
-  ([what's missing](docs/ENGINE-GAPS.md)).
-- **Rendering:** wgpu (Vulkan, Metal, DX12, OpenGL/GLES, WebGPU/WebGL2), with
-  lighting, cached local-light shadows, sky, atmosphere, Fire/Smoke/particles,
-  materials, meshes, and terrain tuned against Studio. ReShade FX effects run
-  over the 3D view in Edit and Play (Window > 3D > ReShade Effects; bring your
-  own `.fx` files; desktop with Vulkan, Metal or DX12).
-- **Plugins, Addons & Toolbox:** Studio plugins run in the editor (local or
-  from the Creator Store, with two-way Roblox cloud plugin sync and Web
-  support), a built-in [Addons & Themes](docs/EDITOR-THEMES.md) system (Studio Dark/Light, Catppuccin
-  Mocha, One Dark, Rosé Pine, Monokai, High Contrast, Retro 2013, Modern &
-  Classic Studio Icon packs, Modern Color Picker, and custom Luau/declarative
-  addons), and Toolbox search for the Creator Store and your inventory.
-- **Roblox account & Team Create:** open, save and publish places (including
-  sub-places), load assets and avatars, use DataStores, and join live Team
-  Create with two-way 3D comments (`AnnotationsService`, `C`).
-- **AI Assistant & MCP server:** built-in AI Assistant (Roblox Studio Assistant
-  and BYOK providers) that loads your own skills from
-  `rustudio/skills/<name>/SKILL.md` in your local data folder (on Linux
-  `~/.local/share`) the way Studio's Assistant does (turn each on or off, or
-  open the folder, from the Assistant's ⋯ menu), plus an MCP server so
-  external AI agents can read and edit an open place, run Luau, inspect
-  bytecode, capture profiles, upload assets, press Play and send input
-  (`rustudio mcp`).
-- **Profiler:** MicroProfiler window (`Ctrl+F6`), Pixel Path Inspector (GPU
-  passes, 3D ray stack, and 2D GUI inspection), and command-line captures
-  ([docs/PROFILING.md](docs/PROFILING.md)).
+Syaa Studio punya **MCP server bawaan dengan 81 tools** (grup Read / Edit /
+Play / Places / Live, Live default mati) memakai protokol MCP standar
+(Streamable HTTP + OAuth/bearer). Syaratnya satu: **klien AI kamu harus
+mendukung MCP remote HTTP** (OAuth atau header bearer). Klien yang hanya
+mendukung MCP lokal stdio perlu bridge/proxy lokal dulu, tidak bisa langsung.
 
-## Install
+Klien yang bisa nyambung, dan caranya:
 
-Download the latest build from the
-[releases page](https://github.com/rustudio-org/rustudio/releases) (or
-[web.rustudio.org/mobile](https://web.rustudio.org/mobile) for Android & iOS):
+| Klien AI | Cara koneksi |
+| --- | --- |
+| **Muse** (muse.ai) | Tambah custom connector / MCP server remote, tempel URL endpoint, approve OAuth di panel MCP Syaa Studio |
+| **ChatGPT** | Settings > Connectors (Developer Mode) > Add custom connector, tempel URL endpoint |
+| **Claude / Muse** | JSON `mcpServers`, atau CLI `claude mcp add --transport http` |
+| **Qwen** (Qwen Code / Qwen-Agent) | Konfigurasi MCP `mcpServers` dengan URL endpoint + header Authorization kalau token aktif |
+| **Gemini** (Gemini CLI) | `mcpServers` di `settings.json` dengan `httpUrl` = URL endpoint |
+| **DeepSeek** | Aplikasi chat DeepSeek belum punya klien MCP bawaan — pakai klien pihak ketiga yang support MCP (mis. Cline/Cherry Studio) dengan model DeepSeek, lalu tempel JSON generik |
+| **Cursor** | Settings > MCP > Add server, tempel JSON `mcpServers` |
+| **VS Code** | Simpan JSON `servers` sebagai `.vscode/mcp.json`, lalu Start server |
+| **Windsurf** | `serverUrl` = URL endpoint di `mcp_config.json` |
+| **Klien MCP generik** | JSON `mcpServers` standar, atau URL + header Authorization |
 
-- **Linux (x86_64 & ARM64):** extract the archive for your architecture and run `./install.sh`. It installs
-  into `~/.local` and adds rustudio to your app launcher. Run it again from a
-  newer archive to upgrade; `./install.sh --uninstall` removes it.
-- **Windows (x64):** extract the ZIP and double-click `install.cmd` (no admin
-  rights needed), or run `rustudio.exe` directly as a portable copy.
-  `uninstall.cmd` in the install folder removes it.
-- **macOS 11+ (Apple Silicon and Intel):** unzip, move `rustudio.app` to
-  Applications, and the first time right-click it > **Open** (ad-hoc signed,
-  not notarized).
-- **Android (9+):** download the APK from
-  [web.rustudio.org/mobile](https://web.rustudio.org/mobile) or GitHub Releases
-  — `rustudio-*-arm64-v8a.apk` for most 64-bit phones and tablets
-  (`armeabi-v7a` for 32-bit ARM devices, `x86_64` for emulators/Chromebooks).
-  Future updates install in-app.
-- **iOS / iPadOS (16+):** download `rustudio-*-ios.ipa` (ad-hoc signed, no JIT
-  required) from [web.rustudio.org/mobile](https://web.rustudio.org/mobile) or
-  GitHub Releases and sideload it with SideStore, AltStore, Sideloadly, KSign,
-  or Feather.
-- **Web (desktop & mobile browsers):** try it at
-  [web.rustudio.org](https://web.rustudio.org), or download `rustudio-web.tar.gz`
-  and run `./start.sh` to self-host ([docs/WEB.md](docs/WEB.md)).
+Cara pakai:
 
-Uninstalling keeps your projects, settings, sign-in and downloaded content.
-Downloaded desktop and Android builds check for updates on start (verified
-against SHA-256 checksums); set `RUSTUDIO_NO_UPDATE_CHECK=1` to turn that off.
+1. Buka place di Syaa Studio, buka panel **MCP** di top bar, aktifkan server.
+2. Tab **Connect** menyediakan URL endpoint, JSON `mcpServers`, preset
+   VS Code, preset Cursor/Muse, dan panduan per klien — tinggal tap **Copy**.
+3. Tempel ke klien AI kamu, approve koneksinya di panel Syaa Studio, selesai.
 
-### Build from source
+Contoh konfigurasi generik:
 
-You need Rust 1.95 or newer and a GPU with Vulkan or OpenGL (Metal on macOS).
-On Debian/Ubuntu, install `pkg-config`, `libasound2-dev`, and `libudev-dev`.
-
-```sh
-git clone https://github.com/rustudio-org/rustudio
-cd rustudio
-cargo build --release
-./target/release/rustudio --demo # sample scene
-./target/release/rustudio my_place.rbxl # open a place
+```json
+{
+  "mcpServers": {
+    "syaa-studio": {
+      "type": "http",
+      "url": "https://<relay>/__mcp/<session_id>"
+    }
+  }
+}
 ```
 
-- **Linux:** `./install.sh` builds and installs for your user (`--no-build`
-  installs an existing `target/release/rustudio`; `--help` for more).
-- **macOS:** `tools/macos/bundle.sh` builds `rustudio.app` (`--universal` for
-  Apple Silicon + Intel).
-- **Android:** `tools/android/build-apk.sh` builds a signed APK using Android
-  SDK 35, NDK 27, and JDK 17 (no Gradle required; supports `--arm64`,
-  `--arm32`, `--x86_64`, `--universal`).
-- **iOS:** `tools/ios/bundle.sh` builds `rustudio-*-ios.ipa` on macOS with
-  Xcode and XcodeGen (`--sim` for the iOS Simulator).
-- **Web:** see [docs/WEB.md](docs/WEB.md) (`wasi-sdk` + `trunk`).
-- **Standalone player:** not included in release downloads; build it with
-  `cargo build -p rustudio-player`.
+Jaga token tetap rahasia: jangan tempel token ke chat publik, dan regenerate
+kalau pernah terekspos. Relay saat ini masih memakai relay upstream;
+relay milik Syaa Hub menyusul.
 
-### Studio content
+## Install APK (Android)
 
-On first launch rustudio downloads Roblox Studio's built-in content (default
-characters, player scripts, fonts, textures, sounds; about 60 MB) from
-Roblox's CDN. Run `rustudio --install-studio-content` to fetch or update it
-ahead of time. If you already have Studio installed (e.g. through
-[Vinegar](https://vinegarhq.org), or `RobloxStudio.app` on a Mac), rustudio
-can use that instead:
+1. Buka tab **Actions** repo ini, pilih workflow **Android APK**, run
+   terakhir yang hijau.
+2. Download artifact `rustudio-android-arm64-v8a` (nama artifact masih
+   mengikuti workflow upstream; isinya APK Syaa Studio), ekstrak, install
+   `syaa-studio-*-arm64-v8a.apk`.
+3. Izinkan install dari sumber tersebut kalau Android meminta. Package id
+   `id.syaahub.studio`, jadi bisa berdampingan dengan aplikasi lain.
+4. Pertama dibuka, aplikasi mengunduh konten Roblox dari CDN resmi Roblox.
+
+Build saat ini ditandatangani debug key (proof build). Keystore rilis resmi
+menyusul sebelum distribusi luas.
+
+## Build dari source
+
+Android (tanpa Gradle, langsung SDK/NDK):
 
 ```sh
-export RUSTUDIO_STUDIO_DIR=~/.var/app/org.vinegarhq.Vinegar/data/vinegar/versions/version-XXXX
+# butuh Rust, Android SDK 35, NDK 27, JDK 17
+tools/android/build-apk.sh            # arm64-v8a
+tools/android/build-apk.sh --x86_64   # emulator
 ```
 
-## Platforms
+Output: `target/android/syaa-studio-<version>-<abi>.apk`. Di CI, workflow
+**Android APK** (manual dispatch) membangun APK arm64 yang sama.
 
-| Platform | Status |
-|---|---|
-| Linux x86_64 (Wayland or X11) | Supported |
-| Linux ARM64 (Wayland or X11) | Supported (CI-built & packaged) |
-| Windows x86_64 (MSVC) | Supported (tested on Windows 11) |
-| macOS 11+ (Apple Silicon and Intel) | Supported (universal `.app`, tested on Apple Silicon) |
-| Android 9+ (ARM64, ARM32, x86_64) | Supported (native APK via [Releases](https://github.com/rustudio-org/rustudio/releases) & [web.rustudio.org/mobile](https://web.rustudio.org/mobile), in-app updates) |
-| iOS / iPadOS 16+ | Supported (sideloadable `.ipa`, CI-built, no JIT required) |
-| Web (WASM — WebGPU / WebGL2) | Supported ([web.rustudio.org](https://web.rustudio.org) & self-hosted; desktop + mobile browsers) |
+Desktop (Linux/Windows/macOS) mengikuti cara upstream — lihat
+[docs/DEVELOPING.md](docs/DEVELOPING.md) dan
+[README upstream](docs/UPSTREAM-README.md).
 
-CI builds and tests on Linux (x86_64 and ARM64), Windows, macOS (Apple Silicon and Intel), iOS, Android, and Web (`wasm32`).
+## Apa yang diubah fork ini
 
-- **Windows:** data and caches live in `%LOCALAPPDATA%\rustudio`, settings
-  in `%APPDATA%\rustudio`. Video playback is off. Requires the Microsoft
-  Visual C++ 2015–2022 Redistributable (x64) if not already installed.
-- **macOS:** data and settings live in `~/Library/Application Support/rustudio`,
-  caches in `~/Library/Caches/rustudio`. Shortcuts follow Studio for Mac.
-  Video playback needs `brew install libvpx opus`.
-- **Android:** supports Vulkan and OpenGL ES 3, in-app APK updates, SAF file
-  saving, and hardware USB/Bluetooth keyboards and mice. To keep the pointer
-  inside the editor, enable **Studio Settings → rustudio → Interface → Keep
-  mouse in app**. Touch the screen to release the pointer and move the mouse
-  to capture it again. **Ctrl+R** rotates a selection or turns a part during
-  a free drag. **Ctrl+T** tilts it.
-- **iOS / iPadOS:** sideloadable universal `.ipa` with Files/Share Sheet
-  import, hardware keyboard support, and background Team Create keepalive.
+- Nama aplikasi **Syaa Studio**, package id `id.syaahub.studio`, ikon chrome
+  Syaa Studio (adaptive icon + monochrome), rebrand UI menyeluruh, logo
+  Syaa Hub di Settings dan README.
+- 8 tema bawaan baru (total 16 tema UI) dengan picker swatch di Settings,
+  default tema Syaa Hub.
+- Default landscape 16:9 di Android.
+- Panel MCP berbranding Syaa Studio dengan preset koneksi semua klien AI.
+- Telemetry mobile opt-in (default mati), update checker default mati.
+- Internal engine tidak di-rename, supaya merge upstream tetap ringan dan
+  data/login user tidak putus.
 
-## Signing in
+## Credits & lisensi
 
-Everything above works signed out. To open your own places or private
-assets, use the account button at the top right and choose **Sign in with
-your browser**, or paste your `.ROBLOSECURITY` cookie. On desktop, rustudio
-keeps the session in your system keyring (the Keychain on macOS); on hosted
-[web.rustudio.org](https://web.rustudio.org), sign in with `.ROBLOSECURITY`
-(stored locally in browser storage). See [docs/AUTH.md](docs/AUTH.md) and
-[docs/WEB.md](docs/WEB.md).
+Syaa Studio berdiri di atas [rustudio](https://github.com/rustudio-org/rustudio)
+oleh para kontributornya — terima kasih. README asli upstream dipertahankan
+utuh di [docs/UPSTREAM-README.md](docs/UPSTREAM-README.md), atribusi lengkap
+di [CREDITS.md](CREDITS.md). Logo Syaa Hub: design by Syaa.
 
-## Docs
+Dilisensikan di bawah [GPL-3.0](LICENSE): fork dan build redistribusi wajib
+open source, mempertahankan atribusi copyright, dan menyatakan modifikasi.
 
-- [WEB.md](docs/WEB.md): browser build (WASM), self-hosting, and `web.rustudio.org` architecture
-- [DEVELOPING.md](docs/DEVELOPING.md): workspace layout, command-line options and tests
-- [AUTH.md](docs/AUTH.md): Roblox sign-in, session storage, and publishing
-- [ENGINE-GAPS.md](docs/ENGINE-GAPS.md): engine API that's still missing
-- [TEAMCREATE.md](docs/TEAMCREATE.md): Team Create
-- [PROFILING.md](docs/PROFILING.md): profiler captures and the CLI that reads them
-- [MATERIALS.md](docs/MATERIALS.md): where material textures come from
-- [STUDIO-PANELS.md](docs/STUDIO-PANELS.md): panels and pop-out windows
-- [UI-PARITY.md](docs/UI-PARITY.md): how the UI was matched to Studio
+Syaa Studio tidak berafiliasi dengan, didukung, atau disponsori oleh Roblox
+Corporation. Roblox dan Roblox Studio adalah merek dagang Roblox Corporation.
 
-## Not affiliated with Roblox
-
-rustudio is an independent project. It is not made, endorsed or supported
-by Roblox Corporation. "Roblox" and "Roblox Studio" are trademarks of Roblox
-Corporation.
-
-This repository doesn't redistribute Roblox Studio or its content. Studio's
-built-in content is downloaded from Roblox's own CDN onto your machine on
-first launch.
-
-## License
-
-Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
-Forks and derivative works must remain under GPL-3.0, preserve copyright and
-license notices, and clearly state any changes made. Vendored crates in
-`vendor/` keep their own licences.
+<p align="center"><b>Build. Share. Create. Together. Powered by Syaa Hub.</b></p>

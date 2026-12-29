@@ -127,6 +127,7 @@ pub struct Snippets {
     pub claude_stdio: String,
     pub json_http: String,
     pub json_stdio: String,
+    pub vscode_json: String,
 }
 
 /// The connect commands / configs for a URL and token.
@@ -139,10 +140,12 @@ pub fn snippets(url: &str, token: Option<&str>) -> Snippets {
         http["headers"] = h;
     }
     Snippets {
-        claude_http: format!("claude mcp add --scope user --transport http rustudio {url}{header}"),
-        claude_stdio: format!("claude mcp add --scope user rustudio -- {} mcp", shell_quote(&exe)),
-        json_http: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "rustudio": http } })).unwrap_or_default(),
-        json_stdio: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "rustudio": { "command": exe, "args": ["mcp"] } } })).unwrap_or_default(),
+        claude_http: format!("claude mcp add --scope user --transport http syaa-studio {url}{header}"),
+        claude_stdio: format!("claude mcp add --scope user syaa-studio -- {} mcp", shell_quote(&exe)),
+        json_http: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": http.clone() } })).unwrap_or_default(),
+        json_stdio: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": { "command": exe, "args": ["mcp"] } } })).unwrap_or_default(),
+        // VS Code uses a top-level "servers" key instead of "mcpServers".
+        vscode_json: serde_json::to_string_pretty(&serde_json::json!({ "servers": { "syaa-studio": http } })).unwrap_or_default(),
     }
 }
 
@@ -874,7 +877,7 @@ impl Editor {
             } else if cfg!(any(target_os = "ios", target_os = "android")) {
                 "Token auth is off — anyone with the URL can control this session."
             } else {
-                "Token auth is off — any local app can control Rustudio."
+                "Token auth is off — any local app can control Syaa Studio."
             };
             warning_banner(ui, msg);
         }
@@ -1042,6 +1045,32 @@ impl Editor {
             ui.add_space(10.0);
             snippet_card(ui, "CLI (direct HTTP)", &sn.claude_http, 1, touch_sized);
         }
+
+        // Presets for every AI client: Syaa Studio speaks standard MCP
+        // (Streamable HTTP), so any MCP client can connect with the same URL.
+        ui.add_space(10.0);
+        snippet_card(ui, "VS Code (.vscode/mcp.json)", &sn.vscode_json, 7, touch_sized);
+        ui.add_space(10.0);
+        snippet_card(ui, "Cursor / Muse / klien MCP generik (mcpServers JSON)", &sn.json_http, 7, touch_sized);
+        ui.add_space(10.0);
+        snippet_card(
+            ui,
+            "Panduan koneksi semua AI",
+            "Syaa Studio memakai protokol MCP standar (Streamable HTTP + OAuth/bearer). Syaratnya: klien AI harus mendukung MCP remote HTTP (OAuth atau header bearer). Klien yang hanya mendukung MCP lokal stdio perlu bridge/proxy lokal dulu, tidak bisa langsung.\n\
+             - Muse (muse.ai): tambah custom connector / MCP server remote, tempel URL endpoint, approve OAuth di panel ini.\n\
+             - ChatGPT: Settings > Connectors (Developer Mode) > Add custom connector, tempel URL endpoint.\n\
+             - Claude / Muse: Copy JSON di atas, atau CLI \"claude mcp add --transport http\" (desktop).\n\
+             - Qwen (Qwen Code / Qwen-Agent): tambah server di konfigurasi MCP (mcpServers) dengan URL endpoint + header Authorization kalau token aktif.\n\
+             - Gemini (Gemini CLI): tambah mcpServers di settings.json dengan httpUrl = URL endpoint.\n\
+             - DeepSeek: aplikasi chat DeepSeek belum punya klien MCP bawaan; pakai klien pihak ketiga yang support MCP (mis. Cline/Cherry Studio) dengan model DeepSeek, lalu tempel JSON generik.\n\
+             - Cursor: Settings > MCP > Add server, tempel JSON mcpServers di atas.\n\
+             - VS Code: simpan JSON \"servers\" di atas sebagai .vscode/mcp.json, lalu Start server.\n\
+             - Windsurf: tambah serverUrl = URL endpoint di mcp_config.json.\n\
+             - Klien MCP generik lain: JSON mcpServers standar, atau URL + header Authorization.\n\
+             Jaga token tetap rahasia: jangan tempel token ke chat publik, dan regenerate kalau pernah terekspos.",
+            14,
+            touch_sized,
+        );
     }
 
     fn mcp_activity_ui(&mut self, ui: &mut egui::Ui, touch_sized: bool) {
@@ -1470,10 +1499,10 @@ mod tests {
     #[test]
     fn snippets_carry_the_url_and_token() {
         let s = super::snippets("http://127.0.0.1:44755/mcp", Some("abc"));
-        assert!(s.claude_http.contains("--transport http rustudio http://127.0.0.1:44755/mcp --header \"Authorization: Bearer abc\""), "{}", s.claude_http);
+        assert!(s.claude_http.contains("--transport http syaa-studio http://127.0.0.1:44755/mcp --header \"Authorization: Bearer abc\""), "{}", s.claude_http);
         assert!(s.claude_stdio.ends_with(" mcp") && s.claude_stdio.contains("-- "));
         let j: serde_json::Value = serde_json::from_str(&s.json_http).unwrap();
-        assert_eq!(j["mcpServers"]["rustudio"]["headers"]["Authorization"], "Bearer abc");
+        assert_eq!(j["mcpServers"]["syaa-studio"]["headers"]["Authorization"], "Bearer abc");
         let n = super::snippets("http://x/mcp", None);
         assert!(!n.claude_http.contains("--header"));
         assert_eq!(super::shell_quote("/a b/c"), "'/a b/c'");
