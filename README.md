@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%20arm64-3DDC84?logo=android&logoColor=white" alt="Android arm64">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0">
-  <img src="https://img.shields.io/badge/MCP-82%20tools-2447E0" alt="MCP 82 tools">
+  <img src="https://img.shields.io/badge/MCP-83%20tools-2447E0" alt="MCP 83 tools">
   <img src="https://img.shields.io/badge/Themes-16%20built--in-F4EAD8" alt="16 themes">
   <img src="https://img.shields.io/badge/Powered%20by-Syaa%20Hub-0B0B10" alt="Powered by Syaa Hub">
 </p>
@@ -74,7 +74,7 @@ masing-masing lengkap dengan tema script pasangannya.
 
 ## MCP: support semua AI
 
-Syaa Studio punya **MCP server bawaan dengan 82 tools** (grup Read / Edit /
+Syaa Studio punya **MCP server bawaan dengan 83 tools** (grup Read / Edit /
 Play / Places / Live, Live default mati) memakai protokol MCP standar
 (Streamable HTTP + OAuth/bearer). Syaratnya satu: **klien AI kamu harus
 mendukung MCP remote HTTP** (OAuth atau header bearer). Klien yang hanya

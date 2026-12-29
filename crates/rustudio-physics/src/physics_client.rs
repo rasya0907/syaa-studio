@@ -661,6 +661,22 @@ fn is_anchored(doc: &Document, r: Ref) -> bool {
     doc.dom.get_by_ref(r).is_some_and(anchored_inst)
 }
 
+/// The client document explicitly has `Anchored = false` for this part: a
+/// client script unanchored it. An absent property is not that: during
+/// replication an instance can arrive (and be stepped) before its
+/// `Anchored = true` property does, and reading the absent default as a
+/// client unanchor turned the replicated floor into a locally simulated
+/// dynamic body that fell away under the character — load-sensitive,
+/// because more parts/scripts mean more replication batches between the
+/// instance and its properties. The character then fell through where
+/// the floor had been and died once per Play, respawning fine once the
+/// property had landed and the floor was external again.
+fn explicitly_unanchored(doc: &Document, r: Ref) -> bool {
+    doc.dom.get_by_ref(r).is_some_and(|i| {
+        matches!(i.properties.get(&rustudio_core::ukey!("Anchored")), Some(Variant::Bool(false)))
+    })
+}
+
 fn is_local_unanchored(
     sd: &Document,
     cd: &Document,
@@ -668,7 +684,7 @@ fn is_local_unanchored(
     c: Ref,
 ) -> bool {
     c2s.get(&c).is_some_and(|&s| {
-        cd.dom.get_by_ref(c).is_some_and(|i| !anchored_inst(i)) && sd.dom.get_by_ref(s).is_some_and(anchored_inst)
+        explicitly_unanchored(cd, c) && sd.dom.get_by_ref(s).is_some_and(anchored_inst)
     })
 }
 
@@ -905,9 +921,12 @@ impl ClientSim {
                 if self.delegated.contains(&r) || p.in_humanoid(r) || !cd.exists(r) || !sd.exists(s) {
                     continue;
                 }
-                let c_anch = is_anchored(cd, r);
+                // Only an explicit client-side Anchored=false is a local
+                // unanchor; an absent property is replication still in
+                // flight (see explicitly_unanchored).
+                let c_unanch = explicitly_unanchored(cd, r);
                 let s_anch = is_anchored(sd, s);
-                if !c_anch && s_anch {
+                if c_unanch && s_anch {
                     if self.local_unanchored.insert(r) {
                         p.skip.remove(&r);
                         p.external.remove(&r);
@@ -1283,9 +1302,12 @@ impl ClientSim {
             if self.delegated.contains(&r) || !cd.exists(r) || !sd.exists(s) {
                 continue;
             }
-            let c_anch = is_anchored(cd, r);
+            // Only an explicit client-side Anchored=false is a local
+            // unanchor; an absent property is replication still in
+            // flight (see explicitly_unanchored).
+            let c_unanch = explicitly_unanchored(cd, r);
             let s_anch = is_anchored(sd, s);
-            if !c_anch && s_anch {
+            if c_unanch && s_anch {
                 if self.local_unanchored.insert(r) {
                     p.skip.remove(&r);
                     p.external.remove(&r);
@@ -1313,7 +1335,7 @@ impl ClientSim {
                         }
                     }
                 }
-            } else if !c_anch && !s_anch {
+            } else if c_unanch && !s_anch {
                 // Client re-unanchored a part that is also unanchored on server:
                 // resume synced server-driven motion (and snap pose if server settled).
                 if !server.skip.contains(&s) {
@@ -1964,6 +1986,82 @@ mod tests {
         }
         sim.physics_mut().unwrap().refresh_humanoid(&cd, model, root, &parts);
         assert!(!sensor(&sim), "renamed core part must rebuild collidable");
+    }
+
+    #[test]
+    fn replicated_floor_without_anchored_prop_yet_is_not_locally_unanchored() {
+        // Replication can deliver an anchored part's instance before its
+        // Anchored=true property, and a step can run in between (more
+        // parts/scripts = more batches = wider window). Reading the
+        // absent property as a client unanchor made the floor a locally
+        // simulated dynamic body: it fell away, left the near set, and
+        // the character fell through where it had been, dying once per
+        // Play and respawning fine once the property had landed.
+        use rbx_dom_weak::types::{CFrame, Vector3};
+        let mut sd = Document::new_place();
+        let sws = sd.workspace().unwrap();
+        let s_floor = sd.dom.insert(
+            sws,
+            InstanceBuilder::new("Part")
+                .with_name("Floor")
+                .with_property("Anchored", Variant::Bool(true))
+                .with_property("CanCollide", Variant::Bool(true))
+                .with_property("Size", Variant::Vector3(Vector3::new(50.0, 2.0, 50.0)))
+                .with_property("CFrame", Variant::CFrame(CFrame::new(Vector3::new(200.0, 48.0, 0.0), CFrame::identity().orientation))),
+        );
+        let mut cd = Document::new_place();
+        let (model, root, parts) = insert_test_character(&mut cd, Vec3::new(200.0, 52.0, 0.0));
+        // The client floor instance exists (so its ref is mapped) but is
+        // inserted into the client Workspace only after the world is up,
+        // without an Anchored property: replication still in flight.
+        let cws = cd.workspace().unwrap();
+        let floor = cd.dom.insert(
+            cws,
+            InstanceBuilder::new("Part")
+                .with_name("Floor")
+                .with_property("CanCollide", Variant::Bool(true))
+                .with_property("Size", Variant::Vector3(Vector3::new(50.0, 2.0, 50.0)))
+                .with_property("CFrame", Variant::CFrame(CFrame::new(Vector3::new(200.0, 48.0, 0.0), CFrame::identity().orientation))),
+        );
+        let mut c2s = rustudio_core::RefMap::default();
+        c2s.insert(floor, s_floor);
+        c2s.insert(root, Ref::new());
+        c2s.insert(parts[1].0, Ref::new());
+        let mut sim = ClientSim::default();
+        {
+            let p = sim.ensure_world_for_character(&mut cd, &c2s, rustudio_core::collision_groups::shared(), None);
+            p.skip.insert(root);
+            p.skip.insert(parts[1].0);
+            p.add_humanoid(&cd, model, root, &parts);
+        }
+        // The floor's arrival mark reaches the next step with Anchored
+        // still absent on the client.
+        cd.mark_tree(floor);
+        let empty_vels = HashMap::default();
+        for _ in 0..4 {
+            sim.step_with_surfaces(Some(&sd), &mut cd, &c2s, &[], &empty_vels, 1.0 / 60.0);
+        }
+        assert!(
+            !sim.local_unanchored.contains(&floor),
+            "absent Anchored must not classify the replicated floor as locally unanchored"
+        );
+        assert!(sim.near.contains_key(&floor), "floor must stay in the near set");
+        let p = sim.physics().unwrap();
+        assert!(p.external.contains(&floor), "floor must be a fixed external collider");
+        let pb = p.parts.get(&floor).expect("floor collider built");
+        assert!(pb.asm.is_none(), "floor must not become a dynamic assembly");
+        assert!(
+            !p.world.colliders.get(pb.collider).unwrap().is_sensor(),
+            "floor collider must collide, not sense"
+        );
+        // A genuine client unanchor (explicit Anchored=false written by a
+        // LocalScript) still takes the part over locally.
+        cd.set_prop_live(floor, ustr("Anchored"), Variant::Bool(false));
+        sim.step_with_surfaces(Some(&sd), &mut cd, &c2s, &[], &empty_vels, 1.0 / 60.0);
+        assert!(
+            sim.local_unanchored.contains(&floor),
+            "explicit client Anchored=false must still classify as locally unanchored"
+        );
     }
 
     #[test]

@@ -425,6 +425,8 @@ pub struct Editor {
     pub fly_idle: f32,
     /// Per-axis tap/hold state for snapped arrow-key camera rotation.
     pub arrow_cam_snap: crate::viewport::ArrowCameraSnapState,
+    /// Smoothing residual for touch camera look in the editor viewport.
+    pub touch_look: crate::viewport::TouchLookSmoother,
     /// Last wheel zoom: (cursor ray direction, hit distance) for the self-test.
     pub last_zoom: Option<(Vec3, Option<f32>)>,
     pub hud: HudStats,
@@ -990,6 +992,7 @@ impl RustudioApp {
             fly_held: 0.0,
             fly_idle: 0.0,
             arrow_cam_snap: Default::default(),
+            touch_look: Default::default(),
             last_zoom: None,
             hud: HudStats::default(),
             ui_rects: HashMap::new(),

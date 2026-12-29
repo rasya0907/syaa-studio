@@ -943,7 +943,7 @@ fn status_for(tool: &str, label: &str, id_lang: bool) -> String {
         "delete_instances" => with("Menghapus", "Deleting"),
         "clone_instance" => with("Menduplikat", "Duplicating"),
         "move_instance" => with("Memindah", "Moving"),
-        "get_tree" | "get_properties" | "get_source" | "grep_scripts" => {
+        "get_tree" | "get_properties" | "get_source" | "grep_scripts" | "list_scripts" => {
             with("Membaca", "Reading")
         }
         "run_luau" => with("Menjalankan Luau", "Running Luau"),

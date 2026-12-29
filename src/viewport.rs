@@ -232,6 +232,44 @@ impl ArrowCameraSnapState {
     }
 }
 
+/// Exponential smoothing for the editor's touch camera look: raw finger
+/// deltas arrive in uneven per-frame chunks (coalesced digitizer samples),
+/// so applying them 1:1 judders, worse at low or unsteady frame rates.
+/// Each frame applies `1 - exp(-dt / tau)` of the accumulated residual
+/// (mech::touch_look_alpha), which keeps the total turn for a given swipe
+/// independent of frame rate; the tail keeps decaying after the finger
+/// lifts instead of snapping or being dropped.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TouchLookSmoother {
+    residual: Vec2,
+}
+
+impl TouchLookSmoother {
+    /// Feed this frame's raw touch delta (points, zero while the tail
+    /// decays) and get the delta to rotate by now, sensitivity included.
+    pub fn step(&mut self, delta: Vec2, dt: f32) -> Vec2 {
+        self.residual += delta * mech::TOUCH_LOOK_SENSITIVITY;
+        let speed = if dt > 0.0 { delta.length() / dt } else { 0.0 };
+        let applied = self.residual * mech::touch_look_alpha(dt, speed);
+        self.residual -= applied;
+        if self.residual.length() < 0.02 {
+            let rest = self.residual;
+            self.residual = Vec2::ZERO;
+            applied + rest
+        } else {
+            applied
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.residual != Vec2::ZERO
+    }
+
+    pub fn reset(&mut self) {
+        self.residual = Vec2::ZERO;
+    }
+}
+
 pub fn fly_boost_at(held: f32) -> f32 {
     let ticks = held * mech::FLY_TICK_HZ;
     if ticks <= mech::FLY_RAMP_AFTER_TICKS {
@@ -3999,7 +4037,7 @@ impl Editor {
                         let mut part_takes_touch = false;
                         if let Some((lid, prev)) = &mut self.mobile_ui.look_touch {
                             if *lid == id {
-                                const LOOK_DEADZONE_DP: f32 = 10.0;
+                                const LOOK_DEADZONE_DP: f32 = mech::TOUCH_LOOK_DEADZONE_DP;
                                 let origin = self.mobile_ui.look_touch_origin.unwrap_or(*prev);
                                 if !self.mobile_ui.look_touch_engaged {
                                     let offset = pos - origin;
@@ -4176,15 +4214,16 @@ impl Editor {
                             }
                         }
                     }
-                } else if self.mobile_ui.look_touch.is_some()
+                } else if (self.mobile_ui.look_touch.is_some() || self.touch_look.pending())
                     && !self.mobile_ui.suppress_look_until_no_touches
                 {
                     // Dedicated touch look finger: keep rotating smoothly whether the
                     // fly joystick is held, just released, or never touched (releasing
                     // the joystick drops egui's primary pointer, so relying on
                     // `resp.dragged_by(Primary)` would stall camera look mid-drag).
-                    if secondary_look_active
-                        && secondary_look_delta != Vec2::ZERO
+                    // The delta goes through TouchLookSmoother, whose tail keeps
+                    // decaying for a few frames after the finger lifts.
+                    if (secondary_look_active || self.touch_look.pending())
                         && !long_press_fired
                         && !long_press_holding_still
                         && !self.plugin_ui.adorn_or_gui_taken
@@ -4193,17 +4232,30 @@ impl Editor {
                         && self.marquee.is_none()
                         && !box_select_active
                     {
-                        self.mobile_ui.context_popover = None;
-                        let prefs = crate::studio_settings::camera_prefs();
-                        if split_cam {
-                            if self.mobile_ui.split_cam_pan_default {
-                                self.game.cam.pan(secondary_look_delta.x, secondary_look_delta.y, &prefs);
+                        let look_delta = self.touch_look.step(
+                            if secondary_look_active { secondary_look_delta } else { Vec2::ZERO },
+                            dt,
+                        );
+                        if look_delta != Vec2::ZERO {
+                            self.mobile_ui.context_popover = None;
+                            let prefs = crate::studio_settings::camera_prefs();
+                            if split_cam {
+                                if self.mobile_ui.split_cam_pan_default {
+                                    self.game.cam.pan(look_delta.x, look_delta.y, &prefs);
+                                } else {
+                                    self.game.cam.orbit(look_delta.x, look_delta.y, &prefs);
+                                }
                             } else {
-                                self.game.cam.orbit(secondary_look_delta.x, secondary_look_delta.y, &prefs);
+                                self.game.cam.rotate(look_delta.x, look_delta.y, &prefs);
                             }
-                        } else {
-                            self.game.cam.rotate(secondary_look_delta.x, secondary_look_delta.y, &prefs);
                         }
+                        if self.touch_look.pending() {
+                            ctx.request_repaint();
+                        }
+                    } else {
+                        // Another gesture took the finger: drop the tail
+                        // instead of turning the camera later.
+                        self.touch_look.reset();
                     }
                 } else if !self.mobile_ui.joystick_active
                     && !self.mobile_ui.suppress_look_until_no_touches
@@ -7226,6 +7278,35 @@ impl SelectorCache {
         let loaded = load();
         *retry = loaded.is_none().then(|| now + std::time::Duration::from_secs(1));
         loaded
+    }
+}
+
+#[cfg(test)]
+mod touch_look_tests {
+    use super::*;
+
+    #[test]
+    fn smoother_total_is_frame_rate_independent() {
+        // The same 300-point swipe over 0.5 s at 30/60/120 fps, then the
+        // tail decays: every rate turns by 300 * sensitivity in total.
+        for hz in [30.0_f32, 60.0, 120.0] {
+            let mut s = TouchLookSmoother::default();
+            let dt = 1.0 / hz;
+            let steps = (hz * 0.5) as usize;
+            let mut total = Vec2::ZERO;
+            for _ in 0..steps {
+                total += s.step(Vec2::new(300.0 / steps as f32, 0.0), dt);
+            }
+            for _ in 0..(hz as usize) {
+                total += s.step(Vec2::ZERO, dt);
+                if !s.pending() {
+                    break;
+                }
+            }
+            assert!(!s.pending(), "{hz} Hz tail never settles");
+            let want = 300.0 * mech::TOUCH_LOOK_SENSITIVITY;
+            assert!((total.x - want).abs() < 0.05, "{hz} Hz total {total:?}, want {want}");
+        }
     }
 }
 

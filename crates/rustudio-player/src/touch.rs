@@ -277,6 +277,15 @@ struct LiveFinger {
     moved: bool,
     panning: bool,
     long_press: bool,
+    /// Exponentially smoothed finger position reported in `Moved` events
+    /// (the camera scripts turn from its delta): raw digitizer samples
+    /// coalesced into uneven per-frame chunks made the play camera
+    /// judder, worse the lower and less steady the frame rate. `at`
+    /// stays raw for pinch, pan translation and tap/slop decisions, and
+    /// the residual (`at - smooth_at`) is decayed by `tick` while the
+    /// finger rests and flushed on lift, so total travel is conserved.
+    smooth_at: Pos2,
+    smooth_t: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -402,6 +411,8 @@ impl MultiTouchTracker {
                     moved: false,
                     panning: false,
                     long_press: false,
+                    smooth_at: Pos2::ZERO,
+                    smooth_t: 0.0,
                 },
             );
             Some(id)
@@ -450,6 +461,8 @@ impl MultiTouchTracker {
                         moved: false,
                         panning: false,
                         long_press: false,
+                        smooth_at: pos,
+                        smooth_t: t,
                     },
                 );
                 out.push(TouchEvent::Began { id, pos });
@@ -480,7 +493,22 @@ impl MultiTouchTracker {
                     let id = f.id;
                     f.at = pos;
                     f.last_t = t;
-                    out.push(TouchEvent::Moved { id, pos, delta });
+                    // Report the smoothed position/delta (see LiveFinger):
+                    // alpha from real elapsed time, so the turn total does
+                    // not depend on frame rate, and faster fingers get a
+                    // shorter tau so flicks do not lag behind.
+                    let alpha = mech::touch_look_alpha(
+                        (t - f.smooth_t).max(0.0) as f32,
+                        delta.length() / dt,
+                    );
+                    let prev_smooth = f.smooth_at;
+                    f.smooth_at += (pos - f.smooth_at) * alpha;
+                    f.smooth_t = t;
+                    out.push(TouchEvent::Moved {
+                        id,
+                        pos: f.smooth_at,
+                        delta: f.smooth_at - prev_smooth,
+                    });
                     if f.long_press {
                         out.push(TouchEvent::LongPress {
                             positions: vec![pos],
@@ -538,6 +566,17 @@ impl MultiTouchTracker {
                 let Some(f) = self.map.remove(&tid.0) else {
                     return out;
                 };
+                // Flush the smoothing residual before Ended so the camera
+                // receives the finger's whole travel (bounded by the
+                // velocity-adaptive tau, ~13 points worst case); a tap
+                // that never passed the slop flushes nothing.
+                if f.moved && !f.long_press && (pos - f.smooth_at).length() > 0.05 {
+                    out.push(TouchEvent::Moved {
+                        id: f.id,
+                        pos,
+                        delta: pos - f.smooth_at,
+                    });
+                }
                 out.push(TouchEvent::Ended { id: f.id, pos });
                 if let Some(pinch) = self.pinch.take() {
                     if pinch.active {
@@ -590,10 +629,29 @@ impl MultiTouchTracker {
         out
     }
 
-    /// Advances time-based gestures (LongPress) for stationary held fingers.
+    /// Advances time-based gestures (LongPress) for stationary held fingers,
+    /// and decays each dragging finger's smoothing residual toward its raw
+    /// position, so the camera settles onto a resting finger instead of
+    /// stopping short and jumping on the next move or lift.
     pub fn tick(&mut self, t: f64) -> Vec<(u32, TouchEvent)> {
         let mut out = Vec::new();
         for f in self.map.values_mut() {
+            if f.moved && !f.long_press {
+                let residual = f.at - f.smooth_at;
+                if residual.length() > 0.05 {
+                    let alpha =
+                        mech::touch_look_alpha((t - f.smooth_t).max(0.0) as f32, 0.0);
+                    if alpha > 0.0 {
+                        let chunk = residual * alpha;
+                        f.smooth_at += chunk;
+                        f.smooth_t = t;
+                        out.push((
+                            f.id,
+                            TouchEvent::Moved { id: f.id, pos: f.smooth_at, delta: chunk },
+                        ));
+                    }
+                }
+            }
             if !f.moved && !f.long_press && t - f.t0 >= mech::TOUCH_LONG_PRESS_S - 1e-9 {
                 f.long_press = true;
                 out.push((
@@ -827,5 +885,80 @@ mod tests {
         }
         assert!(matches!(events.first(), Some(TouchEvent::Ended { id, .. }) if *id == id1));
         assert!(events.iter().any(|e| matches!(e, TouchEvent::Began { id, pos } if *id == id2 && *pos == pos2(180.0, 320.0))));
+    }
+
+    fn moved_total(events: &[TouchEvent]) -> Vec2 {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                TouchEvent::Moved { delta, .. } => Some(*delta),
+                _ => None,
+            })
+            .fold(Vec2::ZERO, |a, d| a + d)
+    }
+
+    /// One steady 300-point drag sampled at `hz`, finger lifted at the end:
+    /// every Moved delta the camera scripts receive, in order.
+    fn drag_deltas(hz: f64) -> Vec<Vec2> {
+        let mut mt = MultiTouchTracker::default();
+        let tid = egui::TouchId(0);
+        let mut events = mt.feed(tid, egui::TouchPhase::Start, pos2(100.0, 200.0), 0.0);
+        let steps = (hz * 0.5) as usize;
+        for i in 1..=steps {
+            let t = i as f64 / hz;
+            let x = 100.0 + 300.0 * (i as f32 / steps as f32);
+            events.extend(mt.feed(tid, egui::TouchPhase::Move, pos2(x, 200.0), t));
+            events.extend(mt.tick(t).into_iter().map(|(_, e)| e));
+        }
+        events.extend(mt.feed(tid, egui::TouchPhase::End, pos2(400.0, 200.0), 0.5));
+        assert!((moved_total(&events) - vec2(300.0, 0.0)).length() < 0.01);
+        events
+            .iter()
+            .filter_map(|e| match e {
+                TouchEvent::Moved { delta, .. } => Some(*delta),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn smoothed_drag_conserves_travel_at_any_frame_rate() {
+        // The same finger motion sampled at 30/60/120 Hz delivers the same
+        // total delta (asserted in drag_deltas). The first chunk is spread
+        // out (well under the raw per-frame travel), and no chunk exceeds
+        // the raw travel by more than the bounded lift flush (~7 points
+        // at this speed), so there is no catch-up snap.
+        for hz in [30.0, 60.0, 120.0] {
+            let deltas = drag_deltas(hz);
+            let raw_chunk = 600.0 / hz as f32;
+            assert!(deltas[0].x < raw_chunk, "{hz} Hz first chunk: {deltas:?}");
+            assert!(
+                deltas.iter().all(|d| d.x < raw_chunk + 7.0),
+                "{hz} Hz chunk snaps: {deltas:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn resting_finger_decays_onto_raw_position() {
+        let mut mt = MultiTouchTracker::default();
+        let tid = egui::TouchId(0);
+        mt.feed(tid, egui::TouchPhase::Start, pos2(100.0, 200.0), 0.0);
+        let mut events = mt.feed(tid, egui::TouchPhase::Move, pos2(160.0, 200.0), 1.0 / 60.0);
+        // Finger rests: tick alone must deliver the remaining travel.
+        for i in 2..=30 {
+            events.extend(mt.tick(i as f64 / 60.0).into_iter().map(|(_, e)| e));
+        }
+        assert!((moved_total(&events) - vec2(60.0, 0.0)).length() < 0.1);
+    }
+
+    #[test]
+    fn tap_flushes_no_smoothing_residual() {
+        let mut mt = MultiTouchTracker::default();
+        let tid = egui::TouchId(0);
+        mt.feed(tid, egui::TouchPhase::Start, pos2(100.0, 200.0), 0.0);
+        mt.feed(tid, egui::TouchPhase::Move, pos2(104.0, 200.0), 0.016);
+        let events = mt.feed(tid, egui::TouchPhase::End, pos2(104.0, 200.0), 0.05);
+        assert_eq!(kinds(&events), ["Ended", "Tap"]);
     }
 }

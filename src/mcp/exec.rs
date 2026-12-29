@@ -111,6 +111,7 @@ impl Editor {
             "get_source" => self.mcp_get_source(a).map(Into::into),
             "get_bytecode" => self.mcp_get_bytecode(a).map(Into::into),
             "grep_scripts" => self.mcp_grep(a).map(Into::into),
+            "list_scripts" => self.mcp_list_scripts(a).map(Into::into),
             "read_output" => Ok(self.mcp_read_output(a).into()),
             "screenshot" => Ok(Step::Wait(
                 Op::Shot {
@@ -737,6 +738,53 @@ impl Editor {
         }
         let more = if total > hits.len() { format!("\n… {} more matches (raise limit)", total - hits.len()) } else { String::new() };
         Ok(ToolResult::text(if hits.is_empty() { format!("No script contains {pattern:?}") } else { hits.join("\n") + &more }))
+    }
+
+    /// Every Script / LocalScript / ModuleScript under a path (itself
+    /// included when it is one), depth-first in Explorer order like
+    /// get_tree, paged the same way, with each Source's size so an agent
+    /// can map a place's code before reading or editing any of it.
+    fn mcp_list_scripts(&self, a: &J) -> R<ToolResult> {
+        let root = self.mcp_resolve(s(a, "path").unwrap_or("game"))?;
+        let offset = num(a, "offset").map_or(0, |o| o.max(0.0) as usize);
+        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 2000.0) as usize);
+        let doc = &self.game.doc;
+        let mut total = 0usize;
+        let mut total_lines = 0usize;
+        let mut items = Vec::new();
+        let mut stack: Vec<Ref> = vec![root];
+        while let Some(r) = stack.pop() {
+            let Some(inst) = doc.dom.get_by_ref(r) else { continue };
+            if matches!(inst.class.as_str(), "Script" | "LocalScript" | "ModuleScript") {
+                let (lines, bytes) = match inst.properties.get(&ustr("Source")) {
+                    Some(Variant::String(src)) => (src.lines().count(), src.len()),
+                    _ => (0, 0),
+                };
+                if total >= offset && items.len() < limit {
+                    items.push(json!({
+                        "path": tree::path(doc, r),
+                        "class": inst.class.as_str(),
+                        "id": tree::id(r),
+                        "lines": lines,
+                        "bytes": bytes,
+                    }));
+                }
+                total += 1;
+                total_lines += lines;
+            }
+            for c in inst.children().iter().rev() {
+                stack.push(*c);
+            }
+        }
+        let next = offset + items.len();
+        Ok(ToolResult::json(&json!({
+            "root": tree::path(doc, root),
+            "total": total,
+            "total_lines": total_lines,
+            "items": items,
+            "next_offset": if next < total { J::from(next) } else { J::Null },
+            "datamodel": self.mcp_datamodel(),
+        })))
     }
 
     fn mcp_read_output(&self, a: &J) -> ToolResult {

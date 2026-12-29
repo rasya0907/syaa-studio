@@ -984,6 +984,23 @@ pub const TOUCH_TAP_SLOP: f32 = 8.0; // a press that moves less than this (GUI p
 pub const TOUCH_SWIPE_MIN_SPEED: f32 = 400.0; // a drag let go at this speed or faster (points/s) is a TouchSwipe (estimate)
 pub const TOUCH_PART_DRAG_HOLD_S: f64 = 0.25; // editing by touch: a finger stays on a selected part this long before a drag carries it; sooner, the drag turns the camera (estimate, Studio has no touch editing to measure; below the 0.38 s of the long-press menu)
 pub const TOUCH_MARKER_SIZE: f32 = 46.0; // the disc drawn per finger while LeftAlt is held (measured: about 46 points across)
+pub const TOUCH_LOOK_TAU_S: f32 = 0.022; // touch camera drag smoothing time constant (estimate: raw digitizer deltas arrive in uneven per-frame chunks, so the camera judders; ~1.3 frames at 60 fps spreads a chunk without feeling laggy)
+pub const TOUCH_LOOK_SPEED_REF: f32 = 600.0; // points/s at which TOUCH_LOOK_TAU_S halves, so a fast flick's smoothing lag (and the catch-up chunk when the finger lifts) stays bounded (estimate)
+pub const TOUCH_LOOK_DEADZONE_DP: f32 = 6.0; // editor touch look engages past this travel (estimate: 10 dp felt sticky before the camera started; tap selection still uses its own origin)
+pub const TOUCH_LOOK_SENSITIVITY: f32 = 1.4; // editor touch look vs mouse pixels (estimate: at LOOK_DEG_PER_PX a 300-point thumb swipe turned only 75 degrees, so looking around took repeated swipes)
+
+/// Fraction of a touch-drag residual to apply this frame: exponential
+/// smoothing `1 - exp(-dt / tau)`, so the same finger motion turns the
+/// camera by the same total at any frame rate (a fixed per-frame lerp
+/// factor turns faster the higher the fps). `speed` (points/s) shrinks
+/// tau for fast flicks; see TOUCH_LOOK_SPEED_REF.
+pub fn touch_look_alpha(dt: f32, speed: f32) -> f32 {
+    if !(dt > 0.0) {
+        return 0.0;
+    }
+    let tau = TOUCH_LOOK_TAU_S / (1.0 + speed.max(0.0) / TOUCH_LOOK_SPEED_REF);
+    1.0 - (-dt.min(0.05) / tau).exp()
+}
 pub const DEVICE_MENU_ROW: f32 = 17.5; // a dropdown row (measured: 26 screen px at 1.5x)
 pub const MENU_DISABLED_ALPHA: f32 = 0.5; // how opaque a disabled in-game menu button is next to an enabled one (measured on the Respawn text in Studio 0.751, which goes from TextTransparency 0 to 0.5 after SetCore ResetButtonCallback false; the key hint and outline follow the text)
 pub const GUI_FONT_EM_PER_TEXT_SIZE: f32 = 1.04; // font em = TextSize × this / (line height per em): a line is TextSize tall; the 1.04 matches TextService widths ("START GAME" in Oswald 14/18/24/32 → 46/58/78/104 px in Studio)
