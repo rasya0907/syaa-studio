@@ -8067,6 +8067,7 @@ impl RustudioApp {
             ctx.content_rect()
         };
         ed.virtual_mouse.show_with_pill_bounds(&ctx, ctx.content_rect(), vm_kb_open, pill_bounds);
+        ed.mcp_presence_paint(&ctx);
         // Handle external OS soft-keyboard dismiss (e.g. Android back/chevron or
         // iOS Safari Done ✓) for focused Roblox TextBoxes (both the main viewport
         // and multi-window Play client viewports) and Edit-mode inline GUI text

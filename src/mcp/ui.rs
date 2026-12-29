@@ -916,6 +916,30 @@ impl Editor {
         section_divider(ui);
         ui.add_space(12.0);
 
+        section_heading(ui, if id_lang() { "Cursor AI Live" } else { "Live AI Cursor" });
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "Tampilkan Cursor AI" } else { "Show AI Cursor" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.show_ai_cursor, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Tiap AI punya cursor berwarna + label nama yang gerak live ke yang dia edit/klik."
+            } else {
+                "Each AI gets a coloured cursor with its name, gliding live to what it edits or clicks."
+            }).size(11.5).color(brand_dim()));
+        });
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "Ikuti AI" } else { "Follow AI" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.follow_ai, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Kamera & seleksi mengikuti edit AI. Sentuh layar = follow pause sebentar, kamu selalu menang."
+            } else {
+                "Camera and selection follow the AI's edits. Touching the screen pauses following; you always win."
+            }).size(11.5).color(brand_dim()));
+        });
+
+        ui.add_space(12.0);
+        section_divider(ui);
+        ui.add_space(12.0);
+
         section_heading(ui, if id_lang() { "Transport" } else { "Transport" });
         ui.add_space(8.0);
         setting_row(ui, narrow, if id_lang() { "Protokol" } else { "Protocol" }, |ui| {
@@ -1374,11 +1398,33 @@ impl Editor {
     }
 
     fn mcp_activity_ui(&mut self, ui: &mut egui::Ui, touch_sized: bool) {
+        if !self.mcp.presence.cursors.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(if id_lang() { "AI hadir:" } else { "AI present:" }).size(12.0).color(brand_dim()));
+                for c in &self.mcp.presence.cursors {
+                    let [r, g, b] = c.color;
+                    egui::Frame::NONE
+                        .fill(Color32::from_rgba_unmultiplied(r, g, b, 36))
+                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(r, g, b, 140)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(9, 4))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (dr, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                                ui.painter().circle_filled(dr.center(), 4.0, Color32::from_rgb(r, g, b));
+                                ui.label(RichText::new(format!("{} · {}", c.display, c.label)).size(11.5).color(brand_cream()));
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+            ui.add_space(10.0);
+        }
         if self.mcp.activity.is_empty() {
             card_frame(ui, |ui| {
                 ui.add_space(12.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No MCP calls yet").size(13.0).color(brand_dim()));
+                    ui.label(RichText::new(if id_lang() { "Belum ada panggilan MCP" } else { "No MCP calls yet" }).size(13.0).color(brand_dim()));
                 });
                 ui.add_space(12.0);
             });

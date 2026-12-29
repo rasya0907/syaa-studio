@@ -100,6 +100,10 @@ impl Editor {
             "bee_inspect" | "bee_open" | "bee_edit" | "bee_sample" | "bee_seek" | "bee_clip" =>
                 self.mcp_writable().and_then(|_| self.mcp_bee(tool, a)).map(|j| ToolResult::text(j.to_string()).into()),
             "session_info" => Ok(self.mcp_session_info().into()),
+            "ai_cursor_move" => Ok(ToolResult::text(
+                "Your AI cursor moved on the person's screen (visual only).",
+            )
+            .into()),
             "gpu_memory" => self.mcp_gpu_memory(a).map(Into::into),
             "mesh_cost" => self.mcp_mesh_cost(a).map(Into::into),
             "get_tree" => self.mcp_get_tree(a).map(Into::into),
@@ -352,6 +356,16 @@ impl Editor {
             "instances": doc.dom.descendants().count(),
             "game_name": doc.dom.get_by_ref(doc.dom.root_ref()).map(|i| i.name.clone()),
             "mcp": { "url": self.mcp.url(), "groups": groups, "confirm": self.mcp.settings.confirm.key(), "permissions": permissions },
+            "presence": {
+                "your_cursor": {
+                    "client": self.mcp.presence.current_client,
+                    "color_rgb": super::presence::color_for(&self.mcp.presence.current_client),
+                    "visible_to_person": self.mcp.settings.show_ai_cursor,
+                    "follow": self.mcp.settings.follow_ai,
+                    "note": "You have a live coloured cursor with your name on the person's screen; it glides to every instance/script you touch, ripples on clicks, and the camera/selection follow your edits when follow is on (the person touching the screen pauses following). Use ai_cursor_move to point or narrate a step. The cursor is visual only and grants no access; permission groups still gate every tool.",
+                },
+                "other_cursors": self.mcp.presence.cursors.iter().filter(|c| c.name != self.mcp.presence.current_client).map(|c| json!({ "client": c.name, "color_rgb": c.color, "last_tool": c.tool, "label": c.label })).collect::<Vec<_>>(),
+            },
             "other_windows": others,
         }))
     }

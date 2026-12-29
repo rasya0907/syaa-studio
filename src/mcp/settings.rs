@@ -248,6 +248,16 @@ pub struct McpSettings {
     pub token: String,
     pub groups: Groups,
     pub confirm: Confirm,
+    /// Show each AI client's live cursor + name label (v13 presence).
+    #[serde(default = "default_true")]
+    pub show_ai_cursor: bool,
+    /// Camera/selection follow what the AI is editing (v13).
+    #[serde(default = "default_true")]
+    pub follow_ai: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for McpSettings {
@@ -260,6 +270,8 @@ impl Default for McpSettings {
             token: String::new(),
             groups: Groups::default(),
             confirm: Confirm::Live,
+            show_ai_cursor: true,
+            follow_ai: true,
         }
     }
 }

@@ -38,6 +38,7 @@ pub(crate) use exec::NOT_DRAWN;
 mod monetization;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_relay;
+pub mod presence;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod project_apply;
 mod record;
@@ -349,6 +350,8 @@ pub struct Mcp {
     /// Why the server isn't listening (port taken, …).
     pub error: Option<String>,
     pub activity: VecDeque<Activity>,
+    /// AI live cursors (v13 presence overlay).
+    pub presence: presence::Presence,
     pub(crate) pending: Vec<Pending>,
     /// Calls waiting for the person: (job, activity id, asked at).
     pub(crate) confirm: VecDeque<(Job, u64, Instant)>,
@@ -390,6 +393,7 @@ impl Default for Mcp {
             auth_requests: VecDeque::new(),
             error: None,
             activity: VecDeque::new(),
+            presence: presence::Presence::default(),
             pending: Vec::new(),
             confirm: VecDeque::new(),
             panel_open: false,
@@ -895,9 +899,18 @@ impl crate::app::Editor {
 
     /// Runs a call (allowed, confirmed).
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
+        self.mcp.presence.current_client = job.client.clone();
+        self.mcp_presence_note(ctx, &job);
         let step = self.mcp_call(ctx, &job.tool, &job.args);
         match step {
-            Step::Done(r) => self.mcp_finish(job.reply, act, r),
+            Step::Done(r) => {
+                // Note again after the call so a just-created instance
+                // resolves and the cursor lands on it, not its parent.
+                if !r.is_error {
+                    self.mcp_presence_note(ctx, &job);
+                }
+                self.mcp_finish(job.reply, act, r)
+            }
             Step::Wait(op, limit) => self.mcp.pending.push(Pending { reply: job.reply, act, op, deadline: Instant::now() + limit }),
         }
     }
