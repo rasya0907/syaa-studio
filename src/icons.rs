@@ -58,6 +58,40 @@ pub fn syaa_hub_banner(ui: &mut egui::Ui, width: f32) {
     );
 }
 
+/// Paints the Syaa Hub banner cropped to fill `r` (center band of the
+/// wordmark), for hero headers. Keeps the wordmark readable at wide aspects.
+pub fn paint_syaa_hub_banner(p: &Painter, r: Rect) {
+    let id = egui::Id::new("syaa-hub-banner");
+    let texture = p
+        .ctx()
+        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let image = image::load_from_memory(SYAA_HUB_BANNER_PNG)
+                .expect("embedded Syaa Hub banner")
+                .to_rgba8();
+            let color = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                &image.into_raw(),
+            );
+            let texture = p.ctx().load_texture("syaa-hub-banner", color, egui::TextureOptions::LINEAR);
+            p.ctx().data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    // Cover-crop: banner aspect is 960x447; crop vertically to fill `r`.
+    let src_aspect = 960.0 / 447.0;
+    let dst_aspect = (r.width() / r.height().max(1.0)).max(0.1);
+    let uv = if dst_aspect > src_aspect {
+        let v_span = (src_aspect / dst_aspect).clamp(0.05, 1.0);
+        let v_top = (1.0 - v_span) * 0.5;
+        Rect::from_min_max(egui::pos2(0.0, v_top), egui::pos2(1.0, v_top + v_span))
+    } else {
+        let u_span = (dst_aspect / src_aspect).clamp(0.05, 1.0);
+        let u_left = (1.0 - u_span) * 0.5;
+        Rect::from_min_max(egui::pos2(u_left, 0.0), egui::pos2(u_left + u_span, 1.0))
+    };
+    p.image(texture.id(), r, uv, egui::Color32::WHITE);
+}
+
 pub fn paint_logo(p: &Painter, r: Rect) {
     paint_logo_texture(p, r, "rustudio-app-icon", egui::Color32::WHITE, || logo_rgba(64));
 }

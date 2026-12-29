@@ -3,21 +3,21 @@ name = "Syaa Hub"
 appearance = "dark"
 
 [colors]
-bg = "#0b0b10"
-panel = "#12121a"
-panel_alt = "#1d1d2b"
-panel_dark = "#0e0e16"
-menu_bar = "#08080d"
-active_tab = "#23233a"
-divider = "#2a2a40"
+bg = "#070812"
+panel = "#101222"
+panel_alt = "#1a1e38"
+panel_dark = "#0a0c1c"
+menu_bar = "#05060f"
+active_tab = "#232a52"
+divider = "#2e3560"
 text = "#f4ead8"
-text_dim = "#b8b2a4"
+text_dim = "#c9c2b2"
 accent = "#4d6fff"
 select = "#8fe3ff"
-select_bg = "#1c2f7a"
-hover_bg = "#1d1d2b"
+select_bg = "#2447e0"
+hover_bg = "#1a1e38"
 hover_3d = "#8fe3ff"
-faint_bg = "#101019"
+faint_bg = "#0c0e20"
 info = "#8fe3ff"
 warn = "#f0c85a"
 error = "#ff7a72"
@@ -33,8 +33,8 @@ device_bezel_feature = "#171724"
 device_chip_bg = "#1d1d2b"
 
 [metrics]
-corner_radius_window = 10
-corner_radius_widget = 8
+corner_radius_window = 16
+corner_radius_widget = 12
 item_spacing = [6.0, 4.0]
 button_padding = [6.0, 2.0]
 tab_bar_height = 24.0
@@ -42,12 +42,20 @@ dock_separator_width = 2.0
 
 [chrome.surfaces.ribbon]
 horizontal = true
-colors = ["#101018", "#16205c", "#2447e0"]
-stops = [0.0, 0.5, 1.0]
+colors = ["#0a0c1c", "#16205c", "#2447e0", "#3d63ff"]
+stops = [0.0, 0.45, 0.8, 1.0]
 
 [chrome.surfaces.welcome]
-colors = ["#0b0b10", "#131a3d"]
-stops = [0.0, 1.0]
+colors = ["#070812", "#101a4d", "#2447e0"]
+stops = [0.0, 0.6, 1.0]
 
 [chrome.surfaces.selection]
 colors = ["#2447e0"]
+
+[chrome.surfaces.card]
+colors = ["#101222", "#141a38"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.menu]
+colors = ["#0a0c1c", "#101a4d"]
+stops = [0.0, 1.0]

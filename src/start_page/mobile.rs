@@ -79,6 +79,58 @@ fn accent_fg() -> Color32 {
     theme::text_on(theme::accent())
 }
 
+/// Syaa Studio brand surface: deep royal-blue base (derived from the active
+/// theme accent so every theme keeps its identity), a soft top sheen, and
+/// the orbit-ring motif from the Syaa Studio mark. Static paint only, no
+/// per-frame blur, so it stays cheap on phones.
+fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, pressed: bool) {
+    let cr = CornerRadius::same(radius);
+    let deep = theme::accent().gamma_multiply(if pressed { 0.5 } else { 0.62 });
+    p.rect_filled(r, cr, deep);
+    let clip = p.with_clip_rect(r);
+    // Diagonal sheen: two translucent bands sweeping from the top-left.
+    let sheen = Rect::from_min_max(
+        Pos2::new(r.min.x - r.height() * 0.6, r.min.y),
+        Pos2::new(r.min.x + r.width() * 0.55, r.min.y + r.height() * 0.62),
+    );
+    clip.rect_filled(sheen, CornerRadius::same(radius), Color32::from_white_alpha(26));
+    let sheen2 = Rect::from_min_max(
+        Pos2::new(r.min.x + r.width() * 0.35, r.min.y),
+        Pos2::new(r.max.x, r.min.y + r.height() * 0.34),
+    );
+    clip.rect_filled(sheen2, CornerRadius::same(radius), Color32::from_white_alpha(14));
+    // Orbit rings echoing the logo, tucked into the right side.
+    let orbit_c = Pos2::new(r.max.x - r.height() * 0.42, r.center().y);
+    for (rad, alpha) in [(0.34_f32, 70_u8), (0.52, 42), (0.72, 24)] {
+        clip.circle_stroke(
+            orbit_c,
+            r.height() * rad,
+            Stroke::new(1.4, Color32::from_white_alpha(alpha)),
+        );
+    }
+    clip.circle_filled(
+        Pos2::new(orbit_c.x + r.height() * 0.52, orbit_c.y - r.height() * 0.18),
+        2.6,
+        Color32::from_white_alpha(200),
+    );
+    p.rect_stroke(
+        r,
+        cr,
+        Stroke::new(1.0, theme::accent().gamma_multiply(0.85)),
+        StrokeKind::Inside,
+    );
+}
+
+/// Soft drop shadow under a card (single offset rounded rect, no blur pass).
+fn paint_card_shadow(p: &egui::Painter, r: Rect, radius: u8) {
+    let shadow = r.translate(Vec2::new(0.0, 3.0));
+    p.rect_filled(
+        shadow,
+        CornerRadius::same(radius),
+        Color32::from_black_alpha(if theme::is_dark() { 90 } else { 36 }),
+    );
+}
+
 fn clamp_i8(v: f32) -> i8 {
     v.clamp(0.0, 120.0).round() as i8
 }
@@ -120,7 +172,7 @@ fn mobile_grid_metrics(avail_w: f32, compact: bool) -> (usize, MobileCardSize) {
         h: thumb_h + footer_h,
         thumb_h,
         gap,
-        radius: 12,
+        radius: 18,
         title_pt: if compact { 14.0 } else { 14.5 },
         sub_pt: if compact { 11.5 } else { 12.0 },
     };
@@ -247,6 +299,7 @@ fn paint_mobile_card(
     sub: &str,
     thumb: impl FnOnce(&egui::Painter, Rect),
 ) {
+    paint_card_shadow(ui.painter(), r, cs.radius);
     let p = ui.painter().with_clip_rect(r.expand(1.0));
     let cr = CornerRadius::same(cs.radius);
     p.rect_filled(r, cr, if active { card_hover_bg() } else { card_bg() });
@@ -372,23 +425,18 @@ fn action_button(
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     let active = resp.hovered() || resp.is_pointer_button_down_on();
-    let cr = CornerRadius::same(11);
-    let (bg, fg, icon_col, stroke) = if primary {
-        let fill = if resp.is_pointer_button_down_on() {
-            theme::accent().gamma_multiply(0.88)
-        } else {
-            theme::accent()
-        };
-        (fill, accent_fg(), accent_fg(), Stroke::NONE)
+    let cr = CornerRadius::same(16);
+    let (fg, icon_col) = if primary {
+        paint_card_shadow(p, r, 16);
+        paint_brand_surface(p, r, 16, resp.is_pointer_button_down_on());
+        (accent_fg(), accent_fg())
     } else {
         let fill = if active { card_hover_bg() } else { secondary_btn_bg() };
-        let border = if active { theme::select() } else { theme::divider() };
-        (fill, theme::text(), theme::text_dim(), Stroke::new(1.0, border))
+        let border = if active { theme::select() } else { card_border() };
+        p.rect_filled(r, cr, fill);
+        p.rect_stroke(r, cr, Stroke::new(1.0, border), StrokeKind::Inside);
+        (theme::text(), theme::accent())
     };
-    p.rect_filled(r, cr, bg);
-    if stroke != Stroke::NONE {
-        p.rect_stroke(r, cr, stroke, StrokeKind::Inside);
-    }
     let font = FontId::proportional(if primary { 14.0 } else { 13.5 });
     let icon_sz = 16.0;
     let gap = 6.0;
@@ -398,6 +446,16 @@ fn action_button(
     let total_w = icon_sz + gap + text_w;
     let start_x = r.center().x - total_w * 0.5;
     let icon_rect = Rect::from_center_size(Pos2::new(start_x + icon_sz * 0.5, r.center().y), Vec2::splat(icon_sz));
+    let chip = Rect::from_center_size(icon_rect.center(), Vec2::splat(icon_sz + 9.0));
+    p.rect_filled(
+        chip,
+        CornerRadius::same(8),
+        if primary {
+            Color32::from_white_alpha(38)
+        } else {
+            accent_tint_bg()
+        },
+    );
     ti::paint(p, icon_rect, icon, icon_col);
     p.text(
         Pos2::new(start_x + icon_sz + gap, r.center().y),
@@ -422,7 +480,7 @@ fn filter_pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response
     let cr = CornerRadius::same(17);
     let active = resp.hovered() || resp.is_pointer_button_down_on();
     if selected {
-        p.rect_filled(r, cr, theme::accent());
+        paint_brand_surface(p, r, 17, resp.is_pointer_button_down_on());
         p.text(r.center(), Align2::CENTER_CENTER, label, font, accent_fg());
     } else {
         p.rect_filled(r, cr, if active { card_hover_bg() } else { chip_bg() });
@@ -469,7 +527,10 @@ fn section_heading(ui: &mut egui::Ui, title: &str, count: Option<String>, group_
             let (ir, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
             crate::group_icons::paint(ui, ir, gid);
         }
-        ui.label(RichText::new(title).size(16.0).strong().color(theme::text()));
+        let (bar_r, _) = ui.allocate_exact_size(Vec2::new(4.0, 18.0), Sense::hover());
+        ui.painter()
+            .rect_filled(bar_r, CornerRadius::same(2), theme::accent());
+        ui.label(RichText::new(title).size(17.0).strong().color(theme::text()));
         if let Some(n) = count {
             let font = FontId::proportional(11.5);
             let tw = ui.painter().layout_no_wrap(n.clone(), font.clone(), theme::text_dim()).size().x;
@@ -500,14 +561,14 @@ fn empty_state_card(
         Frame::new()
             .fill(card_bg())
             .stroke(Stroke::new(1.0, card_border()))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(Margin::symmetric(20, 26))
+            .corner_radius(CornerRadius::same(22))
+            .inner_margin(Margin::symmetric(22, 28))
             .show(ui, |ui| {
                 ui.set_width((max_w - 40.0).max(180.0));
                 ui.vertical_centered(|ui| {
-                    let (ir, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                    ui.painter().circle_filled(ir.center(), 26.0, accent_tint_bg());
-                    ti::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(24.0)), icon, theme::accent());
+                    let (ir, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
+                    paint_brand_surface(ui.painter(), ir, 20, false);
+                    ti::paint(ui.painter(), Rect::from_center_size(ir.center(), Vec2::splat(26.0)), icon, accent_fg());
                     ui.add_space(12.0);
                     ui.label(RichText::new(title).size(16.0).strong().color(theme::text()));
                     ui.add_space(6.0);
@@ -536,6 +597,72 @@ fn paint_right_fade(p: &egui::Painter, rect: Rect, bg: Color32) {
         let band = Rect::from_min_max(Pos2::new(x0, rect.min.y), Pos2::new(x0 + step_w + 0.5, rect.max.y));
         p.rect_filled(band, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(r, g, b, a));
     }
+}
+
+/// Syaa Hub hero banner at the top of the home content: the official
+/// wordmark banner in a rounded brand card with the community tagline.
+/// This is the first thing users see, so Syaa Studio reads as its own app
+/// instead of a recolored upstream start page.
+fn mobile_hero(ui: &mut egui::Ui, compact: bool) {
+    let w = ui.available_width();
+    let h = if compact { 92.0 } else { 108.0 };
+    let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let p = ui.painter();
+    paint_card_shadow(p, r, 20);
+    let clip = p.with_clip_rect(r);
+    // Brand gradient fills the card; the banner sits contained (full
+    // wordmark, never cropped) centered on top of it.
+    paint_brand_surface(p, r, 20, false);
+    let banner_h = r.height() - 30.0;
+    let banner_w = (banner_h * 960.0 / 447.0).min(r.width());
+    let banner_r = Rect::from_center_size(
+        Pos2::new(r.center().x, r.min.y + banner_h * 0.5),
+        Vec2::new(banner_w, banner_h),
+    );
+    crate::icons::paint_syaa_hub_banner(&clip, banner_r);
+    // Orbit accent in the corner, matching the brand surface motif.
+    clip.circle_stroke(
+        Pos2::new(r.max.x - 26.0, r.min.y + 24.0),
+        15.0,
+        Stroke::new(1.4, Color32::from_white_alpha(90)),
+    );
+    clip.circle_filled(Pos2::new(r.max.x - 13.0, r.min.y + 15.0), 2.6, Color32::from_white_alpha(220));
+    p.rect_stroke(r, CornerRadius::same(20), Stroke::new(1.0, card_border()), StrokeKind::Inside);
+    p.text(
+        Pos2::new(r.center().x, r.max.y - 15.0),
+        Align2::CENTER_CENTER,
+        "Build. Share. Create. Together.",
+        FontId::proportional(13.5),
+        Color32::WHITE,
+    );
+    ui.add_space(12.0);
+}
+
+/// Brand lockup: mark inside a royal-blue gradient tile, wordmark, and the
+/// "Powered by Syaa Hub" tagline under it.
+fn brand_lockup(ui: &mut egui::Ui, compact: bool) {
+    let tile = if compact { 34.0 } else { 38.0 };
+    let (tr, _) = ui.allocate_exact_size(Vec2::splat(tile), Sense::hover());
+    paint_brand_surface(ui.painter(), tr, 11, false);
+    crate::icons::paint_logo(ui.painter(), tr.shrink(4.0));
+    ui.add_space(8.0);
+    let title_size = if compact { 16.5 } else { 18.0 };
+    let (text_r, _) = ui.allocate_exact_size(Vec2::new(118.0, tile), Sense::hover());
+    let p = ui.painter();
+    p.text(
+        Pos2::new(text_r.min.x, text_r.center().y - 8.0),
+        Align2::LEFT_CENTER,
+        "Syaa Studio",
+        FontId::proportional(title_size),
+        theme::text(),
+    );
+    p.text(
+        Pos2::new(text_r.min.x + 0.5, text_r.center().y + 10.0),
+        Align2::LEFT_CENTER,
+        "Powered by Syaa Hub",
+        FontId::proportional(10.5),
+        theme::text_dim(),
+    );
 }
 
 // ── Editor mobile Start Page implementation ──────────────────────────────────
@@ -677,6 +804,7 @@ impl Editor {
                         } else {
                             match self.start.mobile_tab {
                                 MobileTab::Recent => {
+                                    mobile_hero(ui, compact);
                                     if portrait {
                                         self.mobile_quick_actions(ui, compact, todo);
                                         ui.add_space(12.0);
@@ -693,6 +821,7 @@ impl Editor {
                                     self.devices_section(ui, Some(compact), false, false, todo);
                                 }
                                 MobileTab::Templates => {
+                                    mobile_hero(ui, compact);
                                     if portrait {
                                         self.mobile_quick_actions(ui, compact, todo);
                                         ui.add_space(12.0);
@@ -763,35 +892,21 @@ impl Editor {
         todo: &mut Vec<Do>,
     ) {
         ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), 38.0),
+            Vec2::new(ui.available_width(), 44.0),
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 if let Some(brand_w) = landscape_brand_w {
                     ui.allocate_ui_with_layout(
-                        Vec2::new(brand_w, 38.0),
+                        Vec2::new(brand_w, 44.0),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.set_min_width(brand_w);
-                            crate::icons::logo(ui, 30.0);
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new("Syaa Studio")
-                                    .size(18.0)
-                                    .strong()
-                                    .color(theme::text()),
-                            );
+                            brand_lockup(ui, false);
                         },
                     );
                 } else {
-                    crate::icons::logo(ui, if compact { 26.0 } else { 30.0 });
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("Syaa Studio")
-                            .size(if compact { 16.5 } else { 18.0 })
-                            .strong()
-                            .color(theme::text()),
-                    );
+                    brand_lockup(ui, compact);
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -977,7 +1092,7 @@ impl Editor {
         let search_id = ui.make_persistent_id("mobile_start_search_edit");
         let focused = ui.ctx().memory(|m| m.has_focus(search_id));
         let has_text = !self.start.search.is_empty();
-        let cr = CornerRadius::same(11);
+        let cr = CornerRadius::same(20);
         let stroke = if focused {
             Stroke::new(1.5, theme::select())
         } else {
@@ -1083,31 +1198,25 @@ impl Editor {
                     for ((tab, label), base_w) in tabs.iter().zip(widths.iter()) {
                         let selected = self.start.mobile_tab == *tab;
                         let w = base_w + extra;
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
                         let active = resp.hovered() || resp.is_pointer_button_down_on();
                         let p = ui.painter();
-                        if active && !selected {
-                            let hl = r.shrink2(Vec2::new(2.0, 5.0));
-                            p.rect_filled(hl, CornerRadius::same(8), card_hover_bg().gamma_multiply(0.6));
-                        }
-                        let fg = if selected { theme::text() } else { theme::text_dim() };
-                        let text_pos = Pos2::new(r.center().x, r.center().y - 1.0);
-                        p.text(text_pos, Align2::CENTER_CENTER, *label, font.clone(), fg);
+                        let pill = r.shrink2(Vec2::new(1.5, 4.0));
                         if selected {
-                            p.text(
-                                text_pos + Vec2::new(0.4, 0.0),
-                                Align2::CENTER_CENTER,
-                                *label,
-                                font.clone(),
-                                fg,
+                            paint_brand_surface(p, pill, 16, resp.is_pointer_button_down_on());
+                        } else if active {
+                            p.rect_filled(pill, CornerRadius::same(16), card_hover_bg());
+                        } else {
+                            p.rect_filled(pill, CornerRadius::same(16), chip_bg());
+                            p.rect_stroke(
+                                pill,
+                                CornerRadius::same(16),
+                                Stroke::new(1.0, card_border()),
+                                StrokeKind::Inside,
                             );
-                            let bar_w = (r.width() - 10.0).max(20.0);
-                            let bar = Rect::from_min_max(
-                                Pos2::new(r.center().x - bar_w * 0.5, r.max.y - 3.0),
-                                Pos2::new(r.center().x + bar_w * 0.5, r.max.y),
-                            );
-                            p.rect_filled(bar, CornerRadius::same(2), theme::accent());
                         }
+                        let fg = if selected { accent_fg() } else { theme::text_dim() };
+                        p.text(r.center(), Align2::CENTER_CENTER, *label, font.clone(), fg);
                         if resp.clicked() {
                             self.start.mobile_tab = *tab;
                             if *tab != MobileTab::Groups {
@@ -1137,7 +1246,7 @@ impl Editor {
     fn mobile_quick_actions(&mut self, ui: &mut egui::Ui, compact: bool, todo: &mut Vec<Do>) {
         let gap = 8.0;
         let w = ui.available_width();
-        let h = 44.0;
+        let h = 54.0;
         #[cfg(not(target_arch = "wasm32"))]
         let show_folder = true;
         #[cfg(target_arch = "wasm32")]
@@ -1271,7 +1380,7 @@ impl Editor {
         let edit_id = ui.make_persistent_id("mobile_start_url_edit");
         let focused = ui.ctx().memory(|m| m.has_focus(edit_id));
         let ready = !self.start.url.trim().is_empty();
-        let cr = CornerRadius::same(12);
+        let cr = CornerRadius::same(18);
         let stroke = if focused {
             Stroke::new(1.5, theme::select())
         } else {
@@ -1316,16 +1425,12 @@ impl Editor {
                             if ready { Sense::click() } else { Sense::hover() },
                         );
                         let p = ui.painter();
-                        let bcr = CornerRadius::same(9);
+                        let bcr = CornerRadius::same(13);
+                        if ready {
+                            paint_brand_surface(p, br, 13, bresp.is_pointer_button_down_on());
+                        }
                         let (bg, fg) = if ready {
-                            (
-                                if bresp.is_pointer_button_down_on() {
-                                    theme::accent().gamma_multiply(0.88)
-                                } else {
-                                    theme::accent()
-                                },
-                                accent_fg(),
-                            )
+                            (Color32::TRANSPARENT, accent_fg())
                         } else {
                             (
                                 if theme::is_dark() {
@@ -2420,14 +2525,9 @@ fn rail_nav_row(
 ) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
     let active = resp.hovered() || resp.is_pointer_button_down_on();
-    let cr = CornerRadius::same(9);
+    let cr = CornerRadius::same(12);
     if selected {
-        ui.painter().rect_filled(r, cr, accent_tint_bg());
-        let bar = Rect::from_min_max(
-            Pos2::new(r.min.x + 2.0, r.min.y + 8.0),
-            Pos2::new(r.min.x + 5.0, r.max.y - 8.0),
-        );
-        ui.painter().rect_filled(bar, CornerRadius::same(2), theme::accent());
+        paint_brand_surface(ui.painter(), r, 12, resp.is_pointer_button_down_on());
     } else if active {
         ui.painter().rect_filled(r, cr, card_hover_bg().gamma_multiply(0.75));
     }
@@ -2440,7 +2540,7 @@ fn rail_nav_row(
             ui.painter(),
             ir,
             icon_name,
-            if selected { theme::accent() } else { theme::text_dim() },
+            if selected { accent_fg() } else { theme::text_dim() },
         );
         x += 24.0;
     } else if let Some(gid) = group_id {
@@ -2452,7 +2552,7 @@ fn rail_nav_row(
     let font = FontId::proportional(if indent { 13.0 } else { 13.5 });
     let shown = elide(ui.painter(), label, &font, (r.max.x - x - 8.0).max(30.0));
     let fg = if selected {
-        theme::text()
+        accent_fg()
     } else if indent {
         theme::text_dim()
     } else {

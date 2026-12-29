@@ -898,6 +898,7 @@ mod c {
     #[inline] pub fn list_hover() -> Color32 { theme::hover_bg() }
     #[inline] pub fn search() -> Color32 { theme::panel_alt() }
     #[inline] pub fn row() -> Color32 { theme::panel_dark() }
+    #[inline] pub fn accent() -> Color32 { theme::accent() }
     #[inline] pub fn row_hover() -> Color32 { theme::hover_bg() }
     #[inline] pub fn row_disabled() -> Color32 {
         if theme::is_dark() {
@@ -1515,7 +1516,17 @@ impl Dialog {
         // Syaa Hub brand header (hidden while searching).
         if self.search.is_empty() {
             crate::icons::syaa_hub_banner(ui, w.min(560.0));
-            ui.add_space(6.0);
+            ui.add_space(4.0);
+            // Royal-blue brand rule under the banner, Syaa Studio identity.
+            let (rule, _) = ui.allocate_exact_size(Vec2::new(w.min(560.0), 3.0), Sense::hover());
+            let rp = ui.painter();
+            rp.rect_filled(rule, egui::CornerRadius::same(2), c::accent());
+            let glow = egui::Rect::from_min_max(
+                rule.min,
+                egui::Pos2::new(rule.min.x + rule.width() * 0.38, rule.max.y),
+            );
+            rp.rect_filled(glow, egui::CornerRadius::same(2), egui::Color32::from_white_alpha(70));
+            ui.add_space(8.0);
         }
         let font = FontId::proportional(FONT);
         let label_w = rows
@@ -2066,11 +2077,12 @@ impl Dialog {
     fn addons_extras(&mut self, ui: &mut egui::Ui, w: f32) {
         let frame = egui::Frame::new()
             .fill(c::row())
-            .corner_radius(0)
-            .inner_margin(egui::Margin { left: 22, right: 10, top: 6, bottom: 8 });
+            .stroke(egui::Stroke::new(1.0, c::accent().gamma_multiply(0.45)))
+            .corner_radius(14)
+            .inner_margin(egui::Margin { left: 14, right: 12, top: 10, bottom: 12 });
         frame.show(ui, |ui| {
             ui.set_width((w - 32.0).max(160.0));
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
             ui.label(
                 egui::RichText::new("Pilih tema — tap langsung ganti & tersimpan:")
                     .size(DESC_FONT)
@@ -2089,15 +2101,20 @@ impl Dialog {
                             if selected { 2.0 } else { 1.0 },
                             if selected { sw.accent } else { sw.panel },
                         ))
-                        .corner_radius(6)
-                        .inner_margin(egui::Margin::symmetric(8, 6));
+                        .corner_radius(12)
+                        .inner_margin(egui::Margin::symmetric(10, 8));
                     let resp = frame
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                 for dot in [sw.panel, sw.accent, sw.text] {
-                                    let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(r.center(), 5.0, dot);
+                                    let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(r.center(), 6.0, dot);
+                                    ui.painter().circle_stroke(
+                                        r.center(),
+                                        6.0,
+                                        egui::Stroke::new(0.75, sw.text.gamma_multiply(0.35)),
+                                    );
                                 }
                                 ui.add_space(4.0);
                                 ui.label(
@@ -2349,6 +2366,13 @@ fn paint_elided_text(
 /// A grid category header: the caret and the spaced bold name.
 fn paint_category(ui: &egui::Ui, r: Rect, cat: &str, open: bool) {
     let p = ui.painter();
+    // Syaa Studio category band: soft accent wash + royal-blue edge bar.
+    p.rect_filled(r, egui::CornerRadius::same(8), c::accent().gamma_multiply(0.16));
+    let bar = Rect::from_min_max(
+        Pos2::new(r.min.x, r.min.y + 4.0),
+        Pos2::new(r.min.x + 3.5, r.max.y - 4.0),
+    );
+    p.rect_filled(bar, egui::CornerRadius::same(2), c::accent());
     let tri = Rect::from_center_size(Pos2::new(r.min.x + 9.0, r.center().y), Vec2::splat(12.0));
     rustudio_engine::ti::paint(p, tri, if open { "caret-down-filled" } else { "caret-right-filled" }, c::text());
     let mut job = egui::text::LayoutJob::default();
