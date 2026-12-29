@@ -33,7 +33,7 @@ pub struct AiCursor {
     /// arrow tip = the coordinate the action really used).
     click_at: Option<(Instant, Pos2)>,
     /// Scheduled clicks (send_input steps with `at` offsets), in order.
-    pending_clicks: VecDeque<(Instant, Pos2)>,
+    pending_clicks: VecDeque<(Instant, Pos2, bool)>,
     trail: VecDeque<Pos2>,
 }
 
@@ -181,7 +181,14 @@ impl Presence {
     /// Queues scheduled clicks at their exact points/times (send_input):
     /// the cursor targets each in turn and ripples only when it lands.
     pub fn note_clicks(&mut self, client: &str, tool: &str, label: String, clicks: Vec<(f32, Pos2)>) {
-        let Some(&(_, first)) = clicks.first() else { return };
+        self.note_touches(client, tool, label, clicks.into_iter().map(|(at, pos)| (at, pos, true)).collect());
+    }
+
+    /// Scheduled touches (send_input touch steps): the cursor sticks to
+    /// the exact finger point (analog knob while dragging); ripple only
+    /// where `ripple` is set (tap / jump / touch start).
+    pub fn note_touches(&mut self, client: &str, tool: &str, label: String, clicks: Vec<(f32, Pos2, bool)>) {
+        let Some(&(_, first, _)) = clicks.first() else { return };
         let c = self.cursor_mut(client, first);
         c.tool = tool.to_string();
         c.label = label;
@@ -190,7 +197,7 @@ impl Presence {
         let now = Instant::now();
         c.pending_clicks = clicks
             .into_iter()
-            .map(|(at, pos)| (now + Duration::from_secs_f32(at.max(0.0)), pos))
+            .map(|(at, pos, ripple)| (now + Duration::from_secs_f32(at.max(0.0)), pos, ripple))
             .collect();
     }
 
@@ -288,8 +295,52 @@ impl crate::app::Editor {
                     .lock_center_held()
                     .then(|| ctx.input(|i| i.pointer.latest_pos()).unwrap_or_else(|| vp.center()));
                 let mut clicks: Vec<(f32, Pos2)> = Vec::new();
+                let mut touches: Vec<(f32, Pos2, bool)> = Vec::new();
                 if let Some(steps) = a.get("steps").and_then(|s| s.as_array()) {
                     for st in steps {
+                        // Touch steps: cursor at the exact finger point,
+                        // mirroring mcp_send_input's positions.
+                        let xyv = |v: &serde_json::Value| -> Option<[f32; 2]> {
+                            let a = v.as_array()?;
+                            let v: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect();
+                            match v[..] { [x, y] => Some([x, y]), _ => None }
+                        };
+                        let at0 = st.get("at").and_then(|t| t.as_f64()).unwrap_or(0.0).max(0.0) as f32;
+                        let hold0 = st.get("hold").and_then(|t| t.as_f64()).unwrap_or(0.0).clamp(0.0, 30.0) as f32;
+                        let [vw, vh] = self.game.script_view_size();
+                        let [sl, stp, _, _] = self.game.active_native_safe_insets(self.game.viewport_rect);
+                        let to_pos = |p: [f32; 2]| vp.min + Vec2::new(p[0], p[1]) * view_scale;
+                        if let Some(av) = st.get("analog") {
+                            if let Some([dx, dy]) = xyv(av) {
+                                let mag = (dx * dx + dy * dy).sqrt();
+                                let (dx, dy) = if mag > 1.0 { (dx / mag, dy / mag) } else { (dx, dy) };
+                                let stick = self.mcp_touch_control_center(&["DynamicThumbstickFrame", "ThumbstickFrame", "TouchThumbstick"]).unwrap_or([84.0 + sl, vh - 84.0 + stp]);
+                                let knob = [stick[0] + dx * 44.0, stick[1] - dy * 44.0];
+                                let hold = if hold0 > 0.0 { hold0 } else { 0.5 };
+                                touches.push((at0, to_pos(stick), true));
+                                touches.push((at0 + 0.12, to_pos(knob), false));
+                                touches.push((at0 + hold, to_pos(knob), false));
+                                label = "analog".into();
+                            }
+                        } else if st.get("jump").and_then(|v| v.as_bool()).unwrap_or(false) {
+                            let jump = self.mcp_touch_control_center(&["JumpButton"]).unwrap_or([vw - 60.0 + sl, vh - 76.0 + stp]);
+                            touches.push((at0, to_pos(jump), true));
+                            label = "lompat".into();
+                        } else if let Some(tv) = st.get("touch").or_else(|| st.get("hold_touch")) {
+                            if let Some(p) = xyv(tv) {
+                                touches.push((at0, to_pos(p), true));
+                                label = "sentuh".into();
+                            }
+                        } else if let Some(d) = st.get("drag").and_then(|v| v.as_array()) {
+                            if d.len() == 2 {
+                                if let (Some(from), Some(to)) = (xyv(&d[0]), xyv(&d[1])) {
+                                    let hold = if hold0 > 0.0 { hold0 } else { 0.4 };
+                                    touches.push((at0, to_pos(from), true));
+                                    touches.push((at0 + hold.min(0.4), to_pos(to), false));
+                                    label = "geser".into();
+                                }
+                            }
+                        }
                         if let Some(xy) = st.get("click").and_then(|c| c.as_array()) {
                             let v: Vec<f32> = xy
                                 .iter()
@@ -312,10 +363,12 @@ impl crate::app::Editor {
                         }
                     }
                 }
-                if !clicks.is_empty() {
+                if !touches.is_empty() || !clicks.is_empty() {
+                    touches.extend(clicks.into_iter().map(|(at, pos)| (at, pos, true)));
+                    touches.sort_by(|a, b| a.0.total_cmp(&b.0));
                     self.mcp
                         .presence
-                        .note_clicks(&job.client, tool, label, clicks);
+                        .note_touches(&job.client, tool, label, touches);
                     ctx.request_repaint();
                     return;
                 }
@@ -473,14 +526,16 @@ impl crate::app::Editor {
             while c
                 .pending_clicks
                 .front()
-                .is_some_and(|(at, _)| Instant::now() >= *at)
+                .is_some_and(|(at, _, _)| Instant::now() >= *at)
             {
-                let (_, pos) = c.pending_clicks.pop_front().unwrap();
+                let (_, pos, ripple) = c.pending_clicks.pop_front().unwrap();
                 c.target = pos;
-                c.click_at = Some((Instant::now(), pos));
+                if ripple {
+                    c.click_at = Some((Instant::now(), pos));
+                }
                 c.last = Instant::now();
             }
-            if let Some(&(_, next)) = c.pending_clicks.front() {
+            if let Some(&(_, next, _)) = c.pending_clicks.front() {
                 c.target = next;
             }
             let clicking = c

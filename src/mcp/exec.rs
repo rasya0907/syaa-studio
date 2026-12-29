@@ -365,6 +365,7 @@ impl Editor {
                 "other_cursors": self.mcp.presence.cursors.iter().filter(|c| c.name != self.mcp.presence.current_client).map(|c| json!({ "client": c.name, "color_rgb": c.color, "last_tool": c.tool, "label": c.label })).collect::<Vec<_>>(),
             },
             "visual_check": "Use screenshot (or record_view for motion) to see the actual 3D view before claiming a visual result; do not guess from the tree alone.",
+            "must_test": "MANDATORY: every system/script you write MUST be tested before you claim it works: playtest it (play + send_input incl. analog/jump/touch on mobile), read the Output (read_output) for errors, and screenshot to verify visually. Research/reason/analyse until it truly works; fix and retest. If something is missing, unclear, or needs a revision/decision, ASK the user instead of guessing or claiming done.",
             "other_windows": others,
         }))
     }
@@ -1297,6 +1298,35 @@ impl Editor {
         })
     }
 
+    /// Centre (view coordinates, like `click`) of a Play touch control
+    /// (thumbstick frame / jump button) from the laid-out GUI when the
+    /// element is in a document the GUI laid out; None otherwise.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn mcp_touch_control_center(&self, names: &[&str]) -> Option<[f32; 2]> {
+        let [l, t, _, _] = self.game.active_native_safe_insets(self.game.viewport_rect);
+        let mut docs: Vec<&rustudio_core::doc::Document> = vec![&self.game.doc];
+        if let Some(play) = &self.game.play {
+            if let Some(cd) = play.client_doc(play.active_client, &self.game.doc) {
+                if !std::ptr::eq(cd, &self.game.doc) {
+                    docs.push(cd);
+                }
+            }
+        }
+        for doc in docs {
+            for inst in doc.dom.descendants() {
+                if names.contains(&inst.name.as_str()) {
+                    if let Some(b) = self.game.gui.layout.get(&inst.referent()) {
+                        if b.size[0] > 4.0 && b.size[1] > 4.0 {
+                            // AbsolutePosition space -> view coordinates.
+                            return Some([b.pos[0] + b.size[0] * 0.5 + l, b.pos[1] + b.size[1] * 0.5 + t]);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn mcp_send_input(&mut self, a: &J) -> R<Step> {
         use crate::app::HarnessAction as H;
@@ -1329,8 +1359,67 @@ impl Editor {
                 let v: Vec<f32> = m.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect();
                 let [dx, dy] = v[..] else { return Err(bad("move: [dx, dy]")) };
                 out.push((at, H::MouseMotion(dx, dy)));
+            } else if st.get("analog").is_some() || st.get("jump").is_some() || st.get("touch").is_some() || st.get("drag").is_some() || st.get("hold_touch").is_some() {
+                // Touch steps (v15.4): a synthetic finger through the same
+                // egui Touch path a person's finger takes, so Play's
+                // thumbstick / jump button / camera drag react for real.
+                let xy = |v: &J| -> Option<[f32; 2]> {
+                    let a = v.as_array()?;
+                    let v: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect();
+                    match v[..] { [x, y] => Some([x, y]), _ => None }
+                };
+                let hold = num(st, "hold").unwrap_or(0.0).clamp(0.0, 30.0) as f32;
+                let id = 0xA100 + i as u64;
+                let [vw, vh] = self.game.script_view_size();
+                let [sl, stp, _, _] = self.game.active_native_safe_insets(self.game.viewport_rect);
+                // Fallback layout = the built-in TouchGui (default_scripts):
+                // thumbstick frame 120px at (24, H-144), jump 72px at
+                // (W-96, H-112); centres in view coordinates.
+                let stick = self.mcp_touch_control_center(&["DynamicThumbstickFrame", "ThumbstickFrame", "TouchThumbstick"])
+                    .unwrap_or([84.0 + sl, vh - 84.0 + stp]);
+                let jump = self.mcp_touch_control_center(&["JumpButton"])
+                    .unwrap_or([vw - 60.0 + sl, vh - 76.0 + stp]);
+                let finger = |out: &mut Vec<(f32, H)>, from: [f32; 2], to: [f32; 2], hold: f32| {
+                    out.push((at, H::Touch(id, 0, from[0], from[1])));
+                    // Glide to the target over ~0.12s, then keep reporting
+                    // the held position so the stick/camera stays driven.
+                    let steps = ((hold.max(0.12)) / 0.05).ceil() as i32;
+                    for k in 1..=steps {
+                        let f = (k as f32 * 0.05 / 0.12).min(1.0);
+                        let x = from[0] + (to[0] - from[0]) * f;
+                        let y = from[1] + (to[1] - from[1]) * f;
+                        out.push((at + k as f32 * 0.05, H::Touch(id, 1, x, y)));
+                    }
+                    out.push((at + hold.max(0.12), H::Touch(id, 2, to[0], to[1])));
+                };
+                if let Some(a) = st.get("analog") {
+                    let [dx, dy] = xy(a).ok_or_else(|| bad("analog: [dx, dy] each -1..1 (dy up is positive)"))?;
+                    let mag = (dx * dx + dy * dy).sqrt();
+                    let (dx, dy) = if mag > 1.0 { (dx / mag, dy / mag) } else { (dx, dy) };
+                    // Knob travel 44px in the built-in TouchGui.
+                    let to = [stick[0] + dx * 44.0, stick[1] - dy * 44.0];
+                    finger(&mut out, stick, to, if hold > 0.0 { hold } else { 0.5 });
+                    until = until.max(at + if hold > 0.0 { hold } else { 0.5 });
+                } else if st.get("jump").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    finger(&mut out, jump, jump, if hold > 0.0 { hold } else { 0.15 });
+                    until = until.max(at + if hold > 0.0 { hold } else { 0.15 });
+                } else if let Some(t) = st.get("touch") {
+                    let p = xy(t).ok_or_else(|| bad("touch: [x, y] view pixels"))?;
+                    finger(&mut out, p, p, if hold > 0.0 { hold } else { 0.12 });
+                    until = until.max(at + if hold > 0.0 { hold } else { 0.12 });
+                } else if let Some(t) = st.get("hold_touch") {
+                    let p = xy(t).ok_or_else(|| bad("hold_touch: [x, y] view pixels"))?;
+                    finger(&mut out, p, p, if hold > 0.0 { hold } else { 0.5 });
+                    until = until.max(at + if hold > 0.0 { hold } else { 0.5 });
+                } else if let Some(d) = st.get("drag").and_then(|v| v.as_array()) {
+                    if d.len() != 2 { return Err(bad("drag: [[x1, y1], [x2, y2]]")); }
+                    let from = xy(&d[0]).ok_or_else(|| bad("drag: [[x1, y1], [x2, y2]]"))?;
+                    let to = xy(&d[1]).ok_or_else(|| bad("drag: [[x1, y1], [x2, y2]]"))?;
+                    finger(&mut out, from, to, if hold > 0.0 { hold } else { 0.4 });
+                    until = until.max(at + if hold > 0.0 { hold } else { 0.4 });
+                }
             } else {
-                return Err(bad("each step needs key, click, type, wheel or move"));
+                return Err(bad("each step needs key, click, type, wheel, move, analog, jump, touch, drag or hold_touch"));
             }
             until = until.max(at);
         }

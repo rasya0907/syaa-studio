@@ -735,6 +735,12 @@ pub enum HarnessAction {
     UiButton(f32, f32, bool),
     /// Modifiers held from now on (`--ldrag alt+…`).
     Mods(egui::Modifiers),
+    /// A synthetic finger (MCP send_input touch steps): id, phase
+    /// (0 start, 1 move, 2 end) and view position like `Click`.
+    /// Injected as a real egui Touch event plus the pointer events a
+    /// finger also produces, so Play's touch controls (thumbstick,
+    /// jump button, camera drag) see exactly a person's touch.
+    Touch(u64, u8, f32, f32),
 }
 
 pub fn parse_harness_key(spec: &str) -> Option<(egui::Key, egui::Modifiers)> {
@@ -1112,6 +1118,30 @@ impl HarnessInput {
                 }
                 HarnessAction::MouseMotion(dx, dy) => {
                     raw.events.push(egui::Event::MouseMoved(egui::vec2(dx, dy)));
+                }
+                HarnessAction::Touch(id, phase, x, y) => {
+                    let p = vp.min + egui::vec2(x, y) * view_scale;
+                    let phase = match phase {
+                        0 => egui::TouchPhase::Start,
+                        1 => egui::TouchPhase::Move,
+                        _ => egui::TouchPhase::End,
+                    };
+                    raw.events.push(egui::Event::PointerMoved(p));
+                    raw.events.push(egui::Event::Touch {
+                        device_id: egui::TouchDeviceId(0xA17C),
+                        id: egui::TouchId(id),
+                        phase,
+                        pos: p,
+                        force: None,
+                    });
+                    if phase != egui::TouchPhase::Move {
+                        raw.events.push(egui::Event::PointerButton {
+                            pos: p,
+                            button: egui::PointerButton::Primary,
+                            pressed: phase == egui::TouchPhase::Start,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
                 }
                 HarnessAction::UiAction(name) => ui_action(name, raw),
                 HarnessAction::UiPointer(x, y) => {
