@@ -24,11 +24,10 @@ pub(crate) use destination::Picker;
 enum AuthHostMode {
     /// Static web build with no `/__rbx/` proxy reachable.
     StaticUnavailable,
-    /// Publicly hosted web build with `/__rbx/` proxy (e.g. web.rustudio.org):
-    /// `.ROBLOSECURITY` cookie sign-in only (Roblox Quick Sign-in requires same network).
+    /// Publicly hosted web build: Quick Sign-in needs the same network, so
+    /// code sign-in is unavailable here (Syaa Studio is code-only, no paste).
     HostedCookieOnly,
-    /// Desktop, Android, or locally hosted web (`localhost` / LAN / Tailscale with proxy):
-    /// full sign-in (cookie + Quick Sign-in).
+    /// Desktop, Android, or locally hosted web: cross-device code sign-in.
     Full,
 }
 
@@ -90,7 +89,7 @@ impl Editor {
         let frame = egui::Frame::new()
             .fill(theme::panel_dark())
             .stroke(egui::Stroke::new(1.0, theme::divider()))
-            .corner_radius(6.0)
+            .corner_radius(16.0)
             .shadow(egui::epaint::Shadow {
                 offset: [0, 6],
                 blur: 18,
@@ -104,6 +103,22 @@ impl Editor {
         .align_alternatives(&[])
         .frame(frame)
         .show(|ui| {
+            // Smooth 180ms ease-out entrance, repaint only while animating.
+            let now = ui.input(|i| i.time);
+            let key = egui::Id::new("account_popover_opened_at");
+            let opened = ui.ctx().data(|d| d.get_temp::<f64>(key));
+            let opened = match opened {
+                Some(t) if now - t < 1.0 => t,
+                _ => {
+                    ui.ctx().data_mut(|d| d.insert_temp(key, now));
+                    now
+                }
+            };
+            let t = ((now - opened) / 0.18).clamp(0.0, 1.0) as f32;
+            if t < 1.0 {
+                ui.ctx().request_repaint();
+            }
+            ui.multiply_opacity(1.0 - (1.0 - t).powi(3));
             ui.set_width(w);
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
             egui::ScrollArea::vertical()
@@ -184,12 +199,12 @@ impl Editor {
                             });
                         }
                         _ => {
-                            ui.label(RichText::new("Not signed in").size(15.0).strong().color(theme::text()));
+                            ui.label(RichText::new(rustudio_core::i18n::tr("not_signed_in")).size(15.0).strong().color(theme::text()));
                             ui.add_space(2.0);
                             let sub = if auth_mode == AuthHostMode::StaticUnavailable {
                                 "Sign-in is not available here"
                             } else {
-                                "Sign in to open your places"
+                                rustudio_core::i18n::tr("sign_in_places")
                             };
                             ui.label(RichText::new(sub).size(12.0).color(theme::text_dim()));
                         }
@@ -231,42 +246,8 @@ impl Editor {
         if a.adding || (!signed && !checking && accounts.is_empty()) {
             // Add account: one field, one button.
             pad(ui, 14.0, 12.0, |ui| {
-                ui.label(RichText::new("Add account").size(13.0).strong().color(theme::text()));
+                ui.label(RichText::new(rustudio_core::i18n::tr("sign_in_code")).size(13.0).strong().color(theme::text()));
                 ui.add_space(8.0);
-                let field = ui.horizontal(|ui| {
-                    let paste_w = if touch { 52.0 } else { 0.0 };
-                    let te = ui.add(
-                        egui::TextEdit::singleline(&mut a.cookie_input)
-                            .password(true)
-                            .hint_text("Paste .ROBLOSECURITY cookie")
-                            .margin(egui::vec2(8.0, 6.0))
-                            .desired_width((ui.available_width() - paste_w - if paste_w > 0.0 { 6.0 } else { 0.0 }).max(120.0)),
-                    );
-                    if touch {
-                        if ui.add_sized([48.0, 26.0], egui::Button::new("Paste")).clicked() {
-                            if let Some(clip) = crate::android_bridge::clipboard_get() {
-                                if !clip.trim().is_empty() {
-                                    a.cookie_input = clip.trim().to_string();
-                                }
-                            }
-                        }
-                    }
-                    te
-                }).inner;
-                if !touch
-                    && a.adding
-                    && a.cookie_input.is_empty()
-                    && !field.has_focus()
-                    && a.add_error.is_none()
-                {
-                    field.request_focus();
-                }
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new("From a browser signed in to roblox.com")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
                 if let Some(e) = &a.add_error {
                     ui.add_space(6.0);
                     ui.label(RichText::new(e).size(12.0).color(theme::error()));
@@ -283,7 +264,7 @@ impl Editor {
                             ui.vertical_centered(|ui| {
                                 match &code {
                                     Some(c) => {
-                                        ui.label(RichText::new("Enter this code on Roblox").size(12.0).color(theme::text_dim()));
+                                        ui.label(RichText::new(rustudio_core::i18n::tr("enter_code")).size(12.0).color(theme::text_dim()));
                                         ui.add_space(4.0);
                                         ui.label(RichText::new(c).size(26.0).monospace().strong().color(theme::text()));
                                         ui.add_space(6.0);
@@ -291,7 +272,7 @@ impl Editor {
                                             ui.horizontal(|ui| {
                                                 if ui
                                                     .add(
-                                                        egui::Button::new(RichText::new("Copy code").size(12.0).color(theme::text()))
+                                                        egui::Button::new(RichText::new(rustudio_core::i18n::tr("copy_code")).size(12.0).color(theme::text()))
                                                             .fill(theme::panel_alt())
                                                             .min_size(egui::vec2(96.0, 28.0)),
                                                     )
@@ -302,7 +283,7 @@ impl Editor {
                                                 }
                                                 if ui
                                                     .add(
-                                                        egui::Button::new(RichText::new("Open Roblox ↗").size(12.0).color(theme::text_on(theme::accent())))
+                                                        egui::Button::new(RichText::new(rustudio_core::i18n::tr("open_roblox")).size(12.0).color(theme::text_on(theme::accent())))
                                                             .fill(theme::accent())
                                                             .min_size(egui::vec2(118.0, 28.0)),
                                                     )
@@ -346,15 +327,21 @@ impl Editor {
                         }
                     }
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                } else if auth_mode == AuthHostMode::HostedCookieOnly {
+                    ui.label(
+                        RichText::new("Code sign-in needs the Syaa Studio app or a locally hosted build (same network as your browser).")
+                            .size(11.5)
+                            .color(theme::text_dim()),
+                    );
                 } else if auth_mode == AuthHostMode::Full {
                     let browser = ui.add_enabled(
                         !a.busy(),
-                        egui::Button::new(RichText::new("Sign in with your browser").color(theme::text()))
+                        egui::Button::new(RichText::new(rustudio_core::i18n::tr("sign_in_browser")).color(theme::text()))
                             .min_size(egui::vec2(ui.available_width(), 26.0)),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Shows a code to confirm on roblox.com, in the browser you're signed in to")
+                        RichText::new(rustudio_core::i18n::tr("code_hint"))
                             .size(11.5)
                             .color(theme::text_dim()),
                     );
@@ -362,36 +349,25 @@ impl Editor {
                         todo = Some(Do::BrowserSignIn);
                     }
                 }
-                ui.add_space(10.0);
-                let mut go = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let row = egui::vec2(ui.available_width(), 26.0);
-                ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let ready = !a.busy() && !a.cookie_input.trim().is_empty();
-                    let label = if a.busy() { "Signing in…" } else { "Sign in" };
-                    go |= ui
-                        .add_enabled(
-                            ready,
-                            egui::Button::new(RichText::new(label).color(theme::text_on(theme::accent())))
-                                .fill(theme::accent())
-                                .min_size(egui::vec2(76.0, 26.0)),
-                        )
-                        .clicked();
-                    if (signed || !accounts.is_empty() || a.quick.is_some())
-                        && ui
-                            .add(egui::Button::new("Cancel").fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(64.0, 26.0)))
-                            .clicked()
-                    {
-                        if let Some(q) = &a.quick {
-                            q.cancel();
-                        }
-                        a.adding = false;
-                        a.cookie_input.clear();
-                        a.add_error = None;
-                    }
-                });
-                if go && !a.busy() && !a.cookie_input.trim().is_empty() {
-                    a.add_account();
+                if signed || !accounts.is_empty() || a.quick.is_some() {
+                    ui.add_space(10.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 26.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui
+                                .add(egui::Button::new(rustudio_core::i18n::tr("cancel")).fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(64.0, 26.0)))
+                                .clicked()
+                            {
+                                if let Some(q) = &a.quick {
+                                    q.cancel();
+                                }
+                                a.adding = false;
+                                a.cookie_input.clear();
+                                a.add_error = None;
+                            }
+                        },
+                    );
                 }
             });
         } else {
@@ -484,7 +460,7 @@ impl Editor {
                     match a.source {
                         Some(CookieSource::Keyring) | Some(CookieSource::File { imported: true }) => "login keyring",
                         Some(CookieSource::LocalFile) => "local file",
-                        _ => "cookie file",
+                        _ => "saved session",
                     }
                 };
                 ui.label(RichText::new(format!("{id}  ·  {avatar}  ·  {place}")).size(11.0).color(theme::text_dim()));

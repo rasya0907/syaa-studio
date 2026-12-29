@@ -43,8 +43,8 @@ dikendalikan AI lewat MCP.
 - **File & sync** — `.rbxl`/`.rbxlx` place, `.rbxm`/`.rbxmx` model, import
   FBX/OBJ, project folder dan File Sync ala Rojo/Argon.
 - **Akun Roblox & Team Create** — buka, simpan, publish place, DataStore,
-  dan join Team Create live. Login lewat browser/cross-device sign-in;
-  jangan pernah tempel cookie `.ROBLOSECURITY` ke aplikasi pihak ketiga.
+  dan join Team Create live. Login **hanya pakai kode** cross-device
+  ("Sign in with your browser") — tidak ada opsi tempel cookie sama sekali.
 - **Mobile-first** — default landscape 16:9, Virtual Cursor, floating
   keyboard, pinch-to-scale, support keyboard/mouse USB & Bluetooth.
 - **Privasi** — telemetry mobile opt-in (default mati), update checker
@@ -181,9 +181,10 @@ Desktop (Linux/Windows/macOS) mengikuti cara upstream — lihat
 
 ## Apa yang diubah fork ini
 
-- Nama aplikasi **Syaa Studio**, package id `id.syaahub.studio`, ikon chrome
-  Syaa Studio (adaptive icon + monochrome), rebrand UI menyeluruh, logo
-  Syaa Hub di Settings dan README.
+- Nama aplikasi **Syaa Studio**, package id `id.syaahub.studio`, logo
+  SYAA HUB STUDIO (adaptive icon + monochrome, wadah rounded di semua UI),
+  rebrand UI menyeluruh, banner logo di Settings dan README.
+- Login Roblox hanya kode cross-device; opsi paste cookie dihapus total.
 - 8 tema bawaan baru (total 16 tema UI) dengan picker swatch di Settings,
   default tema Syaa Hub.
 - Default landscape 16:9 di Android.

@@ -464,6 +464,19 @@ fn action_button(
         font,
         fg,
     );
+    let press_t = ui.ctx().animate_bool_with_time(
+        resp.id.with("press"),
+        resp.is_pointer_button_down_on(),
+        0.14,
+    );
+    if press_t > 0.01 {
+        p.rect_stroke(
+            r.expand(1.0 + press_t),
+            CornerRadius::same(17),
+            Stroke::new(1.5, theme::accent().gamma_multiply(0.35 + 0.65 * press_t)),
+            StrokeKind::Outside,
+        );
+    }
     if active {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -479,8 +492,13 @@ fn filter_pill(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response
     let p = ui.painter();
     let cr = CornerRadius::same(17);
     let active = resp.hovered() || resp.is_pointer_button_down_on();
-    if selected {
+    // 180ms selection fade so tab switches glide instead of snapping.
+    let sel_t = ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, 0.18);
+    if sel_t > 0.01 {
         paint_brand_surface(p, r, 17, resp.is_pointer_button_down_on());
+        if sel_t < 0.99 {
+            p.rect_filled(r, cr, chip_bg().gamma_multiply(1.0 - sel_t));
+        }
         p.text(r.center(), Align2::CENTER_CENTER, label, font, accent_fg());
     } else {
         p.rect_filled(r, cr, if active { card_hover_bg() } else { chip_bg() });
@@ -605,7 +623,7 @@ fn paint_right_fade(p: &egui::Painter, rect: Rect, bg: Color32) {
 /// instead of a recolored upstream start page.
 fn mobile_hero(ui: &mut egui::Ui, compact: bool) {
     let w = ui.available_width();
-    let h = if compact { 92.0 } else { 108.0 };
+    let h = if compact { 84.0 } else { 96.0 };
     let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let p = ui.painter();
     paint_card_shadow(p, r, 20);
@@ -643,8 +661,8 @@ fn mobile_hero(ui: &mut egui::Ui, compact: bool) {
 fn brand_lockup(ui: &mut egui::Ui, compact: bool) {
     let tile = if compact { 34.0 } else { 38.0 };
     let (tr, _) = ui.allocate_exact_size(Vec2::splat(tile), Sense::hover());
-    paint_brand_surface(ui.painter(), tr, 11, false);
-    crate::icons::paint_logo(ui.painter(), tr.shrink(4.0));
+    paint_brand_surface(ui.painter(), tr, 14, false);
+    crate::icons::paint_logo(ui.painter(), tr.shrink(2.0));
     ui.add_space(8.0);
     let title_size = if compact { 16.5 } else { 18.0 };
     let (text_r, _) = ui.allocate_exact_size(Vec2::new(118.0, tile), Sense::hover());
@@ -1333,7 +1351,7 @@ impl Editor {
                     #[cfg(not(target_arch = "wasm32"))]
                     (MobileTab::Devices, "devices", rustudio_core::i18n::tr("devices")),
                     (MobileTab::Templates, "layout-grid", rustudio_core::i18n::tr("templates")),
-                    (MobileTab::Mine, "world", "My Experiences"),
+                    (MobileTab::Mine, "world", rustudio_core::i18n::tr("my_experiences")),
                     (MobileTab::Shared, "share", rustudio_core::i18n::tr("shared")),
                     (MobileTab::Files, "folder", rustudio_core::i18n::tr("files")),
                 ];
@@ -1735,7 +1753,7 @@ impl Editor {
                                     .color(theme::text()),
                             );
                             ui.label(
-                                RichText::new("Sign in to Roblox to unlock all templates.")
+                                RichText::new(rustudio_core::i18n::tr("sign_in_unlock"))
                                     .size(12.0)
                                     .color(theme::text_dim()),
                             );
@@ -2040,7 +2058,7 @@ impl Editor {
             Some(Err(e)) => {
                 empty_state_card(ui, empty_icon, title, e, |ui| {
                     if !self.game.account.signed_in() && !self.game.account.checking() {
-                        if action_button(ui, Vec2::new(172.0, 42.0), "user", "Sign in to Roblox", true).clicked() {
+                        if action_button(ui, Vec2::new(172.0, 42.0), "user", rustudio_core::i18n::tr("sign_in_roblox"), true).clicked() {
                             todo.push(Do::Account);
                         }
                     } else if action_button(ui, Vec2::new(132.0, 40.0), "refresh", "Try Again", false).clicked() {
@@ -2092,7 +2110,7 @@ impl Editor {
                 title,
                 &signed_out(),
                 |ui| {
-                    if action_button(ui, Vec2::new(176.0, 44.0), "user", "Sign in to Roblox", true).clicked() {
+                    if action_button(ui, Vec2::new(176.0, 44.0), "user", rustudio_core::i18n::tr("sign_in_roblox"), true).clicked() {
                         todo.push(Do::Account);
                     }
                 },

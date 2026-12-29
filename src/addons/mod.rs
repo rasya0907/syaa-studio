@@ -495,6 +495,24 @@ pub fn init(mut config: DiscoveryConfig) {
     s.registry = registry;
     s.enabled = enabled;
     s.active_ui_theme_id = rs::addon_ui_theme();
+    // Syaa Studio v7 migration: installs from before the `ui_theme_chosen`
+    // marker can carry a saved LIGHT theme the user never deliberately
+    // picked (the first-run picker persisted on tap, including taps while
+    // scrolling it). Reset those once to the Syaa Hub dark default; a saved
+    // dark theme is kept and marked chosen, and every explicit pick from
+    // now on sets the marker so manual choices are never overridden.
+    if !rs::ui_theme_chosen() && s.active_ui_theme_id != DEFAULT_UI_THEME_ID {
+        let saved_appearance = s
+            .registry
+            .find_ui_theme(&s.active_ui_theme_id)
+            .map(|e| e.theme.appearance);
+        if saved_appearance == Some(Appearance::Light) {
+            rs::clear_saved_ui_theme();
+            s.active_ui_theme_id = DEFAULT_UI_THEME_ID.to_string();
+        } else if saved_appearance.is_some() {
+            rs::mark_ui_theme_chosen();
+        }
+    }
     s.active_script_theme_id = rs::addon_script_theme();
     s.active_icon_pack_id = rs::addon_icon_pack();
     s.active_font_pack_id = rs::addon_font_pack();

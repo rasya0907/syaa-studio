@@ -938,8 +938,8 @@ mod c {
     #[inline] pub fn success() -> Color32 { theme::success() }
 }
 
-const ROW_H: f32 = 22.0;
-const LIST_ROW_H: f32 = 30.0;
+const ROW_H: f32 = 27.0;
+const LIST_ROW_H: f32 = 38.0;
 const FONT: f32 = 12.0;
 
 #[derive(Default)]
@@ -1041,11 +1041,11 @@ impl Dialog {
         }
         let screen = crate::android_bridge::safe_rect_for(ctx);
         let mut open = true;
-        let mut win = egui::Window::new("Studio Settings")
+        let mut win = egui::Window::new(rustudio_core::i18n::tr("studio_settings"))
             .id(egui::Id::new("studio_settings_dialog"))
             .collapsible(false)
             .constrain_to(screen)
-            .frame(egui::Frame::window(&ctx.global_style()).fill(c::bg()).inner_margin(egui::Margin::same(0)).corner_radius(0));
+            .frame(egui::Frame::window(&ctx.global_style()).fill(c::bg()).inner_margin(egui::Margin::same(0)).corner_radius(18));
         if self.fill {
             win = win.title_bar(false).fixed_rect(screen);
         } else {
@@ -1076,8 +1076,9 @@ impl Dialog {
         p.rect_filled(full, 0.0, c::bg());
 
         // Search bar (Studio: 26 px, the magnifier, "Search...").
-        let sr = Rect::from_min_size(full.min + Vec2::new(0.0, 10.0), Vec2::new(full.width(), 26.0));
-        p.rect_filled(sr, 0.0, c::search());
+        let sr = Rect::from_min_size(full.min + Vec2::new(10.0, 10.0), Vec2::new(full.width() - 20.0, 34.0));
+        p.rect_filled(sr, 12.0, c::search());
+        p.rect_stroke(sr, 12.0, egui::Stroke::new(1.0, c::divider()), egui::StrokeKind::Inside);
         rustudio_engine::ti::paint(&p, Rect::from_center_size(Pos2::new(sr.min.x + 15.0, sr.center().y), Vec2::splat(16.0)), "search", c::text_dim());
         let te = Rect::from_min_max(Pos2::new(sr.min.x + 28.0, sr.min.y + 3.0), Pos2::new(sr.max.x - 26.0, sr.max.y - 3.0));
         let mut search = self.search.clone();
@@ -1085,7 +1086,7 @@ impl Dialog {
             te,
             egui::TextEdit::singleline(&mut search)
                 .id(egui::Id::new("studio_settings_search"))
-                .hint_text(egui::RichText::new("Search...").color(c::text_dim()))
+                .hint_text(egui::RichText::new(rustudio_core::i18n::tr("search")).color(c::text_dim()))
                 .frame(egui::Frame::NONE)
                 .font(FontId::proportional(FONT))
                 .text_color(c::text()),
@@ -1123,7 +1124,7 @@ impl Dialog {
         let bottom = full.max.y - 44.0;
         let list_w = (full.width() / 3.0).round();
         let list = Rect::from_min_max(Pos2::new(full.min.x, top), Pos2::new(full.min.x + list_w, bottom));
-        p.rect_filled(list, 0.0, c::list());
+        p.rect_filled(list.shrink2(Vec2::new(2.0, 2.0)), 14.0, c::list());
         for (n, &i) in visible.iter().enumerate() {
             let gap = if n > 0 && visible[0] == RUSTUDIO_PAGE { 9.0 } else { 0.0 };
             let r = Rect::from_min_size(Pos2::new(list.min.x, list.min.y + n as f32 * LIST_ROW_H + gap), Vec2::new(list_w, LIST_ROW_H));
@@ -1133,9 +1134,9 @@ impl Dialog {
             let resp = ui.interact(r, egui::Id::new(("studio_settings_page", i)), Sense::click());
             self.hits.push((Hit::Page(i), r));
             if i == self.page {
-                p.rect_filled(r, 0.0, c::list_sel());
+                p.rect_filled(r.shrink2(Vec2::new(4.0, 2.0)), 10.0, c::list_sel());
             } else if resp.hovered() {
-                p.rect_filled(r, 0.0, c::list_hover());
+                p.rect_filled(r.shrink2(Vec2::new(4.0, 2.0)), 10.0, c::list_hover());
             }
             p.text(Pos2::new(r.min.x + 4.0, r.center().y), egui::Align2::LEFT_CENTER, PAGES[i], FontId::proportional(FONT), c::text());
             if resp.clicked() && i != self.page {
@@ -1238,7 +1239,24 @@ impl Dialog {
                 cat = d.cat;
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
-                paint_category(ui, r, cat, open);
+                paint_category(ui, r, match cat {
+                    "Appearance" => rustudio_core::i18n::tr("cat_appearance"),
+                    "Interface" => rustudio_core::i18n::tr("cat_interface"),
+                    "Performance" => rustudio_core::i18n::tr("cat_performance"),
+                    "Camera" => rustudio_core::i18n::tr("cat_camera"),
+                    "Script Editor" => rustudio_core::i18n::tr("cat_script_editor"),
+                    "Addons" => rustudio_core::i18n::tr("cat_addons"),
+                    "Plugins" => rustudio_core::i18n::tr("cat_plugins"),
+                    "Assets" => rustudio_core::i18n::tr("cat_assets"),
+                    "Projects" => rustudio_core::i18n::tr("cat_projects"),
+                    "Team Create" => rustudio_core::i18n::tr("cat_team_create"),
+                    "Physics" => rustudio_core::i18n::tr("cat_physics"),
+                    "Play" => rustudio_core::i18n::tr("cat_play"),
+                    "Data" => rustudio_core::i18n::tr("cat_data"),
+                    "Diagnostics" => rustudio_core::i18n::tr("cat_diagnostics"),
+                    "Updates" => rustudio_core::i18n::tr("cat_updates"),
+                    other => other,
+                }, open);
                 if resp.clicked() {
                     if open {
                         self.collapsed.insert((self.page, cat));
@@ -1287,7 +1305,7 @@ impl Dialog {
         } else {
             c::row()
         };
-        p.rect_filled(inner, 0.0, row_bg);
+        p.rect_filled(inner.shrink2(Vec2::new(2.0, 1.0)), 10.0, row_bg);
         if !rustudio_engine::theme::is_dark() {
             p.hline(inner.x_range(), inner.max.y, egui::Stroke::new(1.0, c::col_divider().gamma_multiply(0.55)));
         }
@@ -1417,7 +1435,7 @@ impl Dialog {
                             for (_, n, s) in items.iter() {
                                 let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
                                 if *n == *e || iresp.hovered() {
-                                    ui.painter().rect_filled(ir, 0.0, if *n == *e { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if *n == *e { c::list_sel() } else { c::list_hover() });
                                 }
                                 ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
@@ -1512,14 +1530,41 @@ impl Dialog {
     /// overrides shows that and can't be changed.
     fn rustudio_grid(&mut self, ui: &mut egui::Ui) {
         use rustudio_core::rustudio_settings::{self as rs, OptKind, Shown, OPTS};
-        let rows: Vec<usize> = (0..OPTS.len()).filter(|&i| self.matches_opt(&OPTS[i])).collect();
+        // Group by category in a fixed logical order (Appearance first:
+        // theme/language/orientation together) instead of raw OPTS order,
+        // which scattered e.g. orientation under a second Appearance header.
+        fn cat_rank(cat: &str) -> usize {
+            match cat {
+                "Appearance" => 0,
+                "Interface" => 1,
+                "Performance" => 2,
+                "Camera" => 3,
+                "Script Editor" => 4,
+                "Addons" => 5,
+                "Plugins" => 6,
+                "Assets" => 7,
+                "Projects" => 8,
+                "Team Create" => 9,
+                "Physics" => 10,
+                "Play" => 11,
+                "Data" => 12,
+                "Diagnostics" => 13,
+                "Updates" => 14,
+                _ => 15,
+            }
+        }
+        let mut rows: Vec<usize> = (0..OPTS.len()).filter(|&i| self.matches_opt(&OPTS[i])).collect();
+        rows.sort_by_key(|&i| cat_rank(OPTS[i].cat));
         let w = ui.available_width();
         // Syaa Hub brand header (hidden while searching).
         if self.search.is_empty() {
-            crate::icons::syaa_hub_banner(ui, w.min(560.0));
+            // Compact brand banner: landscape phones must see Appearance
+            // immediately, so cap height (~110pt) instead of filling screen.
+            let banner_w = (w * 0.52).clamp(200.0, 300.0).min(w);
+            crate::icons::syaa_hub_banner(ui, banner_w);
             ui.add_space(4.0);
             // Royal-blue brand rule under the banner, Syaa Studio identity.
-            let (rule, _) = ui.allocate_exact_size(Vec2::new(w.min(560.0), 3.0), Sense::hover());
+            let (rule, _) = ui.allocate_exact_size(Vec2::new(banner_w, 3.0), Sense::hover());
             let rp = ui.painter();
             rp.rect_filled(rule, egui::CornerRadius::same(2), c::accent());
             let glow = egui::Rect::from_min_max(
@@ -1543,7 +1588,24 @@ impl Dialog {
                 cat = o.cat;
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
                 let open = !self.collapsed.contains(&(self.page, cat));
-                paint_category(ui, r, cat, open);
+                paint_category(ui, r, match cat {
+                    "Appearance" => rustudio_core::i18n::tr("cat_appearance"),
+                    "Interface" => rustudio_core::i18n::tr("cat_interface"),
+                    "Performance" => rustudio_core::i18n::tr("cat_performance"),
+                    "Camera" => rustudio_core::i18n::tr("cat_camera"),
+                    "Script Editor" => rustudio_core::i18n::tr("cat_script_editor"),
+                    "Addons" => rustudio_core::i18n::tr("cat_addons"),
+                    "Plugins" => rustudio_core::i18n::tr("cat_plugins"),
+                    "Assets" => rustudio_core::i18n::tr("cat_assets"),
+                    "Projects" => rustudio_core::i18n::tr("cat_projects"),
+                    "Team Create" => rustudio_core::i18n::tr("cat_team_create"),
+                    "Physics" => rustudio_core::i18n::tr("cat_physics"),
+                    "Play" => rustudio_core::i18n::tr("cat_play"),
+                    "Data" => rustudio_core::i18n::tr("cat_data"),
+                    "Diagnostics" => rustudio_core::i18n::tr("cat_diagnostics"),
+                    "Updates" => rustudio_core::i18n::tr("cat_updates"),
+                    other => other,
+                }, open);
                 if resp.clicked() {
                     if open {
                         self.collapsed.insert((self.page, cat));
@@ -1618,7 +1680,7 @@ impl Dialog {
             } else {
                 c::row()
             };
-            p.rect_filled(inner, 0.0, row_bg);
+            p.rect_filled(inner.shrink2(Vec2::new(2.0, 1.0)), 10.0, row_bg);
             if !rustudio_engine::theme::is_dark() {
                 p.hline(inner.x_range(), inner.max.y, egui::Stroke::new(1.0, c::col_divider().gamma_multiply(0.55)));
             }
@@ -1827,7 +1889,7 @@ impl Dialog {
                                 let sel = rs::parse_fps_limit(v) == Some(current);
                                 let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir, 0.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
@@ -1865,7 +1927,7 @@ impl Dialog {
                             for (n, (_, s)) in items.iter().enumerate() {
                                 let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
                                 if n == sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir, 0.0, if n == sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if n == sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 ui.painter().text(Pos2::new(ir.min.x + 6.0, ir.center().y), egui::Align2::LEFT_CENTER, *s, FontId::proportional(FONT), c::text());
                                 if iresp.clicked() {
@@ -1935,7 +1997,7 @@ impl Dialog {
                                 let sel = *tid == current_id;
                                 let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir, 0.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 let item_label = format!("{name} ({})", app.label());
                                 ui.painter().text(
@@ -2008,7 +2070,7 @@ impl Dialog {
                                 let sel = *cid == current_id;
                                 let (ir, iresp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 19.0), Sense::click());
                                 if sel || iresp.hovered() {
-                                    ui.painter().rect_filled(ir, 0.0, if sel { c::list_sel() } else { c::list_hover() });
+                                    ui.painter().rect_filled(ir.shrink2(Vec2::new(3.0, 1.0)), 8.0, if sel { c::list_sel() } else { c::list_hover() });
                                 }
                                 ui.painter().text(
                                     Pos2::new(ir.min.x + 6.0, ir.center().y),
@@ -2112,6 +2174,7 @@ impl Dialog {
                         ))
                         .corner_radius(12)
                         .inner_margin(egui::Margin::symmetric(10, 8));
+                    let press_id = ui.id().with(("theme_swatch", &sw.id));
                     let resp = frame
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -2136,7 +2199,28 @@ impl Dialog {
                         })
                         .response
                         .interact(egui::Sense::click());
-                    if resp.clicked() && !selected {
+                    // Smooth tap feedback ring (180ms), repaint only while animating.
+                    let t = ui.ctx().animate_bool_with_time(
+                        press_id,
+                        resp.is_pointer_button_down_on() || selected,
+                        0.18,
+                    );
+                    if t > 0.01 {
+                        ui.painter().rect_stroke(
+                            resp.rect.expand(1.5 * t),
+                            14,
+                            egui::Stroke::new(1.5, sw.accent.gamma_multiply(0.35 + 0.65 * t)),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    // Ignore taps that were really scroll drags.
+                    let dragged = ui.input(|i| {
+                        match (i.pointer.press_origin(), i.pointer.interact_pos()) {
+                            (Some(a), Some(b)) => a.distance(b) > 14.0,
+                            _ => false,
+                        }
+                    });
+                    if resp.clicked() && !selected && !dragged {
                         crate::addons::select_ui_theme(&sw.id);
                         ui.ctx().request_repaint();
                     }
@@ -2161,7 +2245,7 @@ impl Dialog {
     fn debug_logging_extras(&mut self, ui: &mut egui::Ui, w: f32) {
         let frame = egui::Frame::new()
             .fill(c::row())
-            .corner_radius(0)
+            .corner_radius(12)
             .inner_margin(egui::Margin { left: 22, right: 10, top: 6, bottom: 8 });
         #[cfg(target_arch = "wasm32")]
         {

@@ -324,8 +324,8 @@ pub const OPTS: &[Opt] = &[
     },
     Opt {
         key: "addon_script_theme",
-        cat: "Appearance",
-        label: "Script syntax theme",
+        cat: "Script Editor",
+        label: "Tema sintaks script (Script syntax theme)",
         desc: "Syntax highlighting and chrome theme for the Script Editor ('Studio Settings' uses Roblox Studio Settings colors). Applies immediately.",
         env: "RUSTUDIO_SCRIPT_THEME",
         kind: OptKind::ScriptTheme,
@@ -2325,12 +2325,33 @@ pub fn addon_ui_theme() -> String {
 }
 
 /// Persists the chosen UI theme id (removing the key when reset to `"syaahub.syaa-hub"`).
+/// Every explicit pick also marks the theme as user-chosen, so the one-time
+/// legacy migration in `addons::init` never overrides a manual choice again.
 pub fn set_addon_ui_theme(id: &str) {
     let t = id.trim();
     set(
         "addon_ui_theme",
         (!t.is_empty() && t != DEFAULT_UI_THEME).then(|| Value::String(t.to_string())),
     );
+    set_bool("ui_theme_chosen", true);
+}
+
+/// Whether the user has explicitly picked a UI theme (v7+ marker; older
+/// installs only have a saved `addon_ui_theme`, which may be an accidental
+/// tap while scrolling the first-run theme picker).
+pub fn ui_theme_chosen() -> bool {
+    resolve_bool_off_default(None, saved("ui_theme_chosen").as_ref())
+}
+
+/// Marks the current saved theme as user-chosen without changing it.
+pub fn mark_ui_theme_chosen() {
+    set_bool("ui_theme_chosen", true);
+}
+
+/// Clears a saved UI theme back to the Syaa Hub dark default without
+/// marking it chosen (legacy migration only).
+pub fn clear_saved_ui_theme() {
+    set("addon_ui_theme", None);
 }
 
 /// Active script syntax theme id (`RUSTUDIO_SCRIPT_THEME` > saved `addon_script_theme` > `"studio-settings"`).

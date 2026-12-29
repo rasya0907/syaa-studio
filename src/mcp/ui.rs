@@ -42,9 +42,9 @@ fn mcp_touch_sized(narrow: bool) -> bool {
 /// Sidebar pages matching Experience Settings' category list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum Tab {
-    #[default]
     Settings,
     Permissions,
+    #[default]
     Connect,
     Activity,
 }
@@ -54,10 +54,10 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::Settings => "General",
-            Tab::Permissions => "Permissions",
-            Tab::Connect => "Connect",
-            Tab::Activity => "Activity",
+            Tab::Settings => rustudio_core::i18n::tr("mcp_general"),
+            Tab::Permissions => rustudio_core::i18n::tr("mcp_permissions"),
+            Tab::Connect => rustudio_core::i18n::tr("mcp_connect"),
+            Tab::Activity => rustudio_core::i18n::tr("mcp_activity"),
         }
     }
 
@@ -603,11 +603,14 @@ impl Editor {
             let p = ui.painter();
 
             if selected {
-                p.rect_filled(r, 0.0, theme::active_tab());
-                let bar = Rect::from_min_size(r.min, Vec2::new(3.0, r.height()));
-                p.rect_filled(bar, 0.0, STUDIO_BLUE);
+                p.rect_filled(r.shrink2(egui::vec2(6.0, 2.0)), 10.0, theme::active_tab());
+                let bar = Rect::from_min_size(
+                    egui::pos2(r.min.x + 6.0, r.min.y + 6.0),
+                    Vec2::new(3.0, r.height() - 12.0),
+                );
+                p.rect_filled(bar, 2.0, STUDIO_BLUE);
             } else if resp.hovered() {
-                p.rect_filled(r, 0.0, theme::hover_bg());
+                p.rect_filled(r.shrink2(egui::vec2(6.0, 2.0)), 10.0, theme::hover_bg());
             }
 
             let icon_col = if selected {
@@ -1050,6 +1053,20 @@ impl Editor {
     }
 
     fn mcp_connect_ui(&mut self, ui: &mut egui::Ui, touch_sized: bool) {
+        // One clear flow at the top: status + 3 steps, no hunting around.
+        let (dot, status) = self.mcp_status_text();
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 5.0, dot);
+            ui.label(RichText::new(status).size(13.0).strong().color(theme::text()));
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(rustudio_core::i18n::tr("mcp_steps"))
+                .size(12.5)
+                .color(theme::text_dim()),
+        );
+        ui.add_space(12.0);
         let url = self.mcp_current_url();
         let token = self.mcp.settings.require_token.then_some(self.mcp.settings.token.as_str());
         let sn = snippets(&url, token);

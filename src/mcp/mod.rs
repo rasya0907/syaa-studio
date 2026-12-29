@@ -393,7 +393,7 @@ impl Default for Mcp {
             pending: Vec::new(),
             confirm: VecDeque::new(),
             panel_open: false,
-            tab: ui::Tab::Settings,
+            tab: ui::Tab::Connect,
             output: OutputMirror::default(),
             views: Default::default(),
             next_id: 1,

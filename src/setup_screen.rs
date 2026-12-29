@@ -1,7 +1,7 @@
 //! Animated 3-step First-Run Setup Wizard:
 //!   Step 1: App Theme (6 live-previewed palettes)
 //!   Step 2: Interface Layout (Mobile Touch vs Desktop Studio + Graphics + Haptics)
-//!   Step 3: Sign in to Roblox (Quick Browser Login / Cookie / Skip)
+//!   Step 3: Sign in to Roblox (cross-device code only / Skip)
 //!
 //! Transitions between steps with a smooth horizontal slide + opacity ease and
 //! an animated segmented progress indicator.
@@ -24,7 +24,6 @@ struct WizardAnim {
     trans_started: Instant,
     intro_started: Instant,
     progress_anim: f32,
-    show_cookie: bool,
     last_frame: Instant,
 }
 
@@ -37,7 +36,6 @@ impl Default for WizardAnim {
             trans_started: now,
             intro_started: now,
             progress_anim: 0.0,
-            show_cookie: false,
             last_frame: now,
         }
     }
@@ -243,7 +241,7 @@ impl Editor {
                                             Layout::left_to_right(Align::Center),
                                             |ui| {
                                                 ui.label(
-                                                    RichText::new(format!("STEP {} OF {}", anim.step + 1, STEP_COUNT))
+                                                    RichText::new(format!("{} {} / {}", if rustudio_core::i18n::language_id() == "id" { "LANGKAH" } else { "STEP" }, anim.step + 1, STEP_COUNT))
                                                         .size(10.5)
                                                         .strong()
                                                         .color(theme::accent()),
@@ -259,7 +257,7 @@ impl Editor {
                                                 if anim.step + 1 < STEP_COUNT {
                                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                                         let skip = egui::Button::new(
-                                                            RichText::new("Skip").size(12.5).color(theme::text_dim()),
+                                                            RichText::new(rustudio_core::i18n::tr("skip")).size(12.5).color(theme::text_dim()),
                                                         )
                                                         .fill(Color32::TRANSPARENT)
                                                         .min_size(Vec2::new(40.0, 26.0));
@@ -298,12 +296,7 @@ impl Editor {
                                                 match anim.step {
                                                     0 => self.setup_step_theme(ui, &ctx, inner_w, compact),
                                                     1 => self.setup_step_layout(ui, inner_w, compact, touch),
-                                                    _ => self.setup_step_account(
-                                                        ui,
-                                                        inner_w,
-                                                        touch,
-                                                        &mut anim.show_cookie,
-                                                    ),
+                                                    _ => self.setup_step_account(ui, inner_w, touch),
                                                 }
                                             },
                                         );
@@ -327,7 +320,7 @@ impl Editor {
                                                     ui,
                                                     back_w,
                                                     42.0,
-                                                    "Back",
+                                                    rustudio_core::i18n::tr("back"),
                                                     Some("chevron-left"),
                                                     None,
                                                     false,
@@ -338,9 +331,9 @@ impl Editor {
                                                 jump_to = Some(anim.step - 1);
                                             }
                                             let (cta_label, trailing_icon, is_primary) = match anim.step {
-                                                0 | 1 => ("Next", Some("chevron-right"), true),
-                                                _ if signed_in => ("Start Building", Some("chevron-right"), true),
-                                                _ => ("Skip for now", None, false),
+                                                0 | 1 => (rustudio_core::i18n::tr("next"), Some("chevron-right"), true),
+                                                _ if signed_in => (rustudio_core::i18n::tr("start_building"), Some("chevron-right"), true),
+                                                _ => (rustudio_core::i18n::tr("skip_now"), None, false),
                                             };
                                             let cta_w = if anim.step == 0 {
                                                 inner_w
@@ -402,8 +395,8 @@ impl Editor {
             ui,
             inner_w,
             HeroIcon::Logo,
-            "Choose your theme",
-            "Live-previewed right here. Switch anytime in Settings.",
+            rustudio_core::i18n::tr("choose_theme_title"),
+            rustudio_core::i18n::tr("theme_live"),
         );
         ui.add_space(4.0);
 
@@ -436,8 +429,8 @@ impl Editor {
             ui,
             inner_w,
             HeroIcon::Glyph("layout-dashboard"),
-            "Pick your layout",
-            "Choose touch-first controls or the full classic Studio workspace.",
+            rustudio_core::i18n::tr("pick_layout"),
+            rustudio_core::i18n::tr("layout_sub"),
         );
         ui.add_space(4.0);
 
@@ -477,7 +470,7 @@ impl Editor {
         });
 
         ui.add_space(4.0);
-        ui.label(RichText::new("GRAPHICS PRESET").size(10.5).strong().color(theme::text_dim()));
+        ui.label(RichText::new(rustudio_core::i18n::tr("graphics_preset")).size(10.5).strong().color(theme::text_dim()));
         let cur_perf = PerfPreset::current();
         let p_w = ((inner_w - gap * 2.0) / 3.0).floor();
         ui.horizontal(|ui| {
@@ -514,14 +507,8 @@ impl Editor {
         }
     }
 
-    /// Step 3: Integrated Roblox Sign-In (Quick Browser Login or Cookie).
-    fn setup_step_account(
-        &mut self,
-        ui: &mut egui::Ui,
-        inner_w: f32,
-        touch: bool,
-        show_cookie: &mut bool,
-    ) {
+    /// Step 3: Roblox sign-in by cross-device code only (no cookie paste).
+    fn setup_step_account(&mut self, ui: &mut egui::Ui, inner_w: f32, touch: bool) {
         let signed = self.game.account.signed_in();
         let accounts = self.game.account.accounts();
         let me = self
@@ -535,8 +522,8 @@ impl Editor {
                 ui,
                 inner_w,
                 HeroIcon::Glyph("circle-check"),
-                "You're signed in!",
-                "Your Roblox places, plugins, and publishing are ready.",
+                rustudio_core::i18n::tr("signed_in"),
+                rustudio_core::i18n::tr("signed_in_sub"),
             );
             ui.add_space(6.0);
             egui::Frame::new()
@@ -566,8 +553,8 @@ impl Editor {
             ui,
             inner_w,
             HeroIcon::Glyph("user"),
-            "Sign in to Roblox",
-            "Open your cloud places, publish models, and join Team Create.",
+            rustudio_core::i18n::tr("sign_in_roblox"),
+            rustudio_core::i18n::tr("sign_in_sub"),
         );
         ui.add_space(2.0);
 
@@ -613,7 +600,7 @@ impl Editor {
                         match &code {
                             Some(c) => {
                                 ui.label(
-                                    RichText::new("Enter this code on roblox.com")
+                                    RichText::new(rustudio_core::i18n::tr("enter_code"))
                                         .size(12.0)
                                         .color(theme::text_dim()),
                                 );
@@ -630,7 +617,7 @@ impl Editor {
                                 ui.horizontal(|ui| {
                                     if ui
                                         .add(
-                                            egui::Button::new(RichText::new("Copy Code").size(12.5).color(theme::text()))
+                                            egui::Button::new(RichText::new(rustudio_core::i18n::tr("copy_code")).size(12.5).color(theme::text()))
                                                 .fill(theme::panel())
                                                 .stroke(Stroke::new(1.0, theme::divider()))
                                                 .corner_radius(CornerRadius::same(8))
@@ -644,7 +631,7 @@ impl Editor {
                                     }
                                     if ui
                                         .add(
-                                            egui::Button::new(RichText::new("Open Roblox ↗").size(12.5).strong().color(Color32::WHITE))
+                                            egui::Button::new(RichText::new(rustudio_core::i18n::tr("open_roblox")).size(12.5).strong().color(Color32::WHITE))
                                                 .fill(theme::accent())
                                                 .corner_radius(CornerRadius::same(8))
                                                 .min_size(Vec2::new(btn_w, 34.0)),
@@ -672,7 +659,7 @@ impl Editor {
                         ui.label(RichText::new(note).size(11.5).color(theme::text_dim()));
                         ui.add_space(4.0);
                         if ui
-                            .add(egui::Button::new(RichText::new("Cancel").size(11.5).color(theme::text_dim())).fill(Color32::TRANSPARENT))
+                            .add(egui::Button::new(RichText::new(rustudio_core::i18n::tr("cancel")).size(11.5).color(theme::text_dim())).fill(Color32::TRANSPARENT))
                             .clicked()
                         {
                             cancel_quick = true;
@@ -698,7 +685,7 @@ impl Editor {
                 ui,
                 inner_w,
                 44.0,
-                "Sign in with Browser",
+                rustudio_core::i18n::tr("sign_in_browser"),
                 Some("world"),
                 None,
                 true,
@@ -710,66 +697,15 @@ impl Editor {
             ui.vertical_centered(|ui| {
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("Quick 6-digit code in your browser — no password typed in Rustudio.")
+                    RichText::new("Quick 6-digit code in your browser — no password typed in Syaa Studio.")
                         .size(11.5)
                         .color(theme::text_dim()),
                 );
-                ui.add_space(6.0);
-                let toggle_txt = if *show_cookie {
-                    "Hide cookie sign-in"
-                } else {
-                    "Or sign in with .ROBLOSECURITY cookie…"
-                };
-                if ui
-                    .add(egui::Button::new(RichText::new(toggle_txt).size(12.0).color(theme::accent())).frame(false))
-                    .clicked()
-                {
-                    *show_cookie = !*show_cookie;
+                if let Some(err) = &a.add_error {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(err).size(11.5).color(theme::error()));
                 }
             });
-            if *show_cookie {
-                egui::Frame::new()
-                    .fill(theme::panel_alt())
-                    .stroke(Stroke::new(1.0, theme::divider()))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(inner_w - 20.0);
-                        ui.horizontal(|ui| {
-                            let paste_w = if touch { 54.0 } else { 0.0 };
-                            let field_w = (ui.available_width() - paste_w - 76.0).max(110.0);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut a.cookie_input)
-                                    .password(true)
-                                    .hint_text("Paste .ROBLOSECURITY")
-                                    .desired_width(field_w),
-                            );
-                            if touch && ui.add_sized([50.0, 28.0], egui::Button::new("Paste")).clicked() {
-                                if let Some(clip) = android_bridge::clipboard_get() {
-                                    if !clip.trim().is_empty() {
-                                        a.cookie_input = clip.trim().to_string();
-                                    }
-                                }
-                            }
-                            let ready = !a.busy() && !a.cookie_input.trim().is_empty();
-                            if ui
-                                .add_enabled(
-                                    ready,
-                                    egui::Button::new(RichText::new("Sign in").color(Color32::WHITE))
-                                        .fill(theme::accent())
-                                        .min_size(Vec2::new(66.0, 28.0)),
-                                )
-                                .clicked()
-                            {
-                                a.add_account();
-                            }
-                        });
-                        if let Some(err) = &a.add_error {
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(err).size(11.5).color(theme::error()));
-                        }
-                    });
-            }
         }
     }
 }
@@ -790,10 +726,7 @@ fn step_hero(ui: &mut egui::Ui, inner_w: f32, icon: HeroIcon, title: &str, subti
             p.circle_stroke(plate.center(), 22.0, Stroke::new(1.0, theme::accent().gamma_multiply(0.32)));
             match icon {
                 HeroIcon::Logo => {
-                    ui.put(plate.shrink(5.0), |ui: &mut egui::Ui| {
-                        crate::icons::logo(ui, 34.0);
-                        ui.response()
-                    });
+                    crate::icons::paint_logo(ui.painter(), plate.shrink(3.0));
                 }
                 HeroIcon::Glyph(g) => {
                     rustudio_engine::ti::paint(p, plate.shrink(11.0), g, theme::accent());
@@ -911,7 +844,26 @@ fn theme_swatch_card(
         p.circle_filled(chk.center(), 7.0 * sel_t, theme::accent());
         rustudio_engine::ti::paint(p, chk.shrink(2.0), "check", Color32::WHITE);
     }
-    resp.clicked()
+    // Press feedback + ignore scroll drags (a swipe over the picker must
+    // never silently change + persist the theme).
+    let press_t = ui.ctx().animate_bool_with_time(
+        resp.id.with("press"),
+        resp.is_pointer_button_down_on(),
+        0.14,
+    );
+    if press_t > 0.01 {
+        p.rect_stroke(
+            rect.expand(1.0 + press_t),
+            13.0,
+            Stroke::new(1.5, theme::accent().gamma_multiply(0.4 + 0.6 * press_t)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    let dragged = ui.input(|i| match (i.pointer.press_origin(), i.pointer.interact_pos()) {
+        (Some(a), Some(b)) => a.distance(b) > 14.0,
+        _ => false,
+    });
+    resp.clicked() && !dragged
 }
 
 #[allow(clippy::too_many_arguments)]

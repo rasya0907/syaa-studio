@@ -7,27 +7,14 @@ const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/syaa-studio-256.png");
 /// Compact 64x64 December logo variant (~8 KB) used for the corner logo and window icon.
 const CHRISTMAS_LOGO_PNG: &[u8] = include_bytes!("../assets/icons/syaa-studio-256.png");
 
-/// Recolor the regular app icon for the menu. Preserve its silhouette and
-/// use the original shading as opacity so the eyes and tile edges stay visible.
+/// Menu logo: the SYAA HUB STUDIO artwork in a rounded navy tile, so it
+/// never reads as a sharp black square on light or dark chrome.
 pub fn paint_menu_logo(p: &Painter, badge: Rect) {
-    let r = Rect::from_center_size(badge.center(), Vec2::splat(20.0));
-    let tint = if rustudio_engine::theme::is_dark() {
-        egui::Color32::WHITE
-    } else {
-        rustudio_engine::theme::text()
-    };
-    paint_logo_texture(p, r, "rustudio-menu-logo", tint, || {
-        let mut icon = image::load_from_memory(LOGO_PNG).expect("embedded Syaa Studio icon").to_rgba8();
-        for pixel in icon.pixels_mut() {
-            let [r, g, b, a] = pixel.0;
-            let value = r.max(g).max(b);
-            pixel.0 = [255, 255, 255, ((a as u16 * value as u16) / 255) as u8];
-        }
-        image::imageops::resize(&icon, 64, 64, image::imageops::FilterType::Lanczos3).into_raw()
-    });
+    let r = Rect::from_center_size(badge.center(), Vec2::splat(22.0));
+    paint_logo(p, r);
 }
 
-/// Syaa Hub wordmark banner (960x447), shown as the Settings brand header.
+/// SYAA HUB STUDIO wordmark banner (960x447, rounded alpha), Settings/hero.
 const SYAA_HUB_BANNER_PNG: &[u8] = include_bytes!("../assets/icons/syaa-hub-banner.png");
 
 /// Paints the Syaa Hub banner filling `width`, keeping its aspect ratio.
@@ -93,7 +80,19 @@ pub fn paint_syaa_hub_banner(p: &Painter, r: Rect) {
 }
 
 pub fn paint_logo(p: &Painter, r: Rect) {
-    paint_logo_texture(p, r, "rustudio-app-icon", egui::Color32::WHITE, || logo_rgba(64));
+    // Rounded navy tile behind the artwork: every logo in the app sits in a
+    // curved container (radius ~28% of size), never a sharp-cornered square.
+    let radius = (r.width().min(r.height()) * 0.28).clamp(4.0, 24.0);
+    p.rect_filled(r, radius, egui::Color32::from_rgb(0, 8, 44));
+    p.rect_stroke(
+        r,
+        radius,
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(120, 160, 255, 90)),
+        egui::StrokeKind::Inside,
+    );
+    let inner = r.shrink((r.width().min(r.height()) * 0.06).max(1.0));
+    let clip = p.with_clip_rect(inner);
+    paint_logo_texture(&clip, inner, "syaa-studio-app-icon", egui::Color32::WHITE, || logo_rgba(256));
 }
 
 fn paint_logo_texture(p: &Painter, r: Rect, name: &'static str, tint: egui::Color32, rgba: impl FnOnce() -> Vec<u8>) {
@@ -103,7 +102,8 @@ fn paint_logo_texture(p: &Painter, r: Rect, name: &'static str, tint: egui::Colo
         .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
         .unwrap_or_else(|| {
             let rgba = rgba();
-            let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], &rgba);
+            let side = ((rgba.len() / 4) as f64).sqrt() as usize;
+            let image = egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba);
             let texture =
                 p.ctx()
                     .load_texture(name, image, egui::TextureOptions::LINEAR);

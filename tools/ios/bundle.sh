@@ -58,7 +58,7 @@ if [ -d "$ROOT/plugins" ]; then
 fi
 
 # Generate iOS universal single-size AppIcon asset catalog from existing 1024px icon.
-cp "$ROOT/assets/icons/rustudio-1024.png" "$STAGE/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+cp "$ROOT/assets/icons/syaa-studio-1024.png" "$STAGE/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
 cat > "$STAGE/Assets.xcassets/Contents.json" << 'EOF'
 {
   "info": { "author": "xcode", "version": 1 }

@@ -17,7 +17,7 @@ ROOT=$(pwd)
 
 # Launcher icons are committed base64-encoded (snapshot push is text-only);
 # materialize the PNGs the build and src/icons.rs expect.
-for size in 48 64 128 256; do
+for size in 48 64 72 96 128 144 192 256; do
     icon="$ROOT/assets/icons/syaa-studio-$size.png"
     if [ ! -f "$icon" ] && [ -f "$icon.b64" ]; then
         base64 -d "$icon.b64" > "$icon"
@@ -216,11 +216,12 @@ mkdir -p \
     "$STAGE/res/mipmap-xxxhdpi"
 mkdir -p "$STAGE/res/xml"
 cp "$ROOT/tools/android/data_extraction_rules.xml" "$STAGE/res/xml/"
+# Exact launcher sizes per density (48dp * scale): no upscaled blur.
 cp "$ROOT/assets/icons/syaa-studio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/syaa-studio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/syaa-studio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-72.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-96.png"  "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-144.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
+cp "$ROOT/assets/icons/syaa-studio-192.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
 # Legacy round icon (pre-adaptive launchers) + adaptive icon layers (API 26+).
 for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
     cp "$STAGE/res/mipmap-$density/ic_launcher.png" "$STAGE/res/mipmap-$density/ic_launcher_round.png"
