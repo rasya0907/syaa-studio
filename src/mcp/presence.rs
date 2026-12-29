@@ -59,6 +59,11 @@ pub struct Presence {
     island_w: f32,
     island_w_vel: f32,
     island_pop_vel: f32,
+    /// Takeover drop-in (v17.1): 0 = orb above the top frame edge,
+    /// big; springs to 1 at the final centre-top spot, shrinking
+    /// past final size then growing back (lentur settle).
+    island_drop: f32,
+    island_drop_vel: f32,
     /// Status text crossfade state (v13.3).
     island_text: String,
     island_prev_text: String,
@@ -75,8 +80,11 @@ pub struct Presence {
     shot_seq: u64,
     /// Takeover wipe (v17): expanding AI-coloured mirror sweep.
     wipe: Option<Wipe>,
-    /// Last painted island rect, the thumbnail's flight target.
+    /// Last painted island rect (wipe origin).
     island_rect: Option<Rect>,
+    /// Screenshot slot opened at the pill's right end (v17.1): the
+    /// thumbnail lands HERE, not over the avatar/text centre.
+    island_slot: Option<Rect>,
     /// Jelly squash spring kicked when the thumbnail lands (v17).
     jelly: f32,
     jelly_vel: f32,
@@ -1052,15 +1060,48 @@ impl crate::app::Editor {
                 *x += *v * hstep;
             }
         };
+        // Screenshot slot (v17.1): as the thumbnail flies in, the
+        // pill widens to open a landing slot at its RIGHT end; the
+        // thumbnail shrinks into that slot, then the slot closes.
+        let slot_open = if self.mcp.settings.screenshot_fx {
+            self.mcp
+                .presence
+                .shot_fx
+                .as_ref()
+                .map(|fx| {
+                    let t = fx.started.elapsed().as_secs_f32();
+                    let sm = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+                    sm((t - 0.50) / 0.45) * (1.0 - sm((t - 1.15) / 0.35))
+                })
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let slot_w = 58.0 * slot_open;
         let p = &mut self.mcp.presence;
         p.island_alpha += (target_alpha - p.island_alpha) * (1.0 - (-dt * 4.5).exp());
         // Pop: zeta 0.46 overshoots ~19% of the 0->1 travel, which
         // the 0.70..1.0 scale map turns into a ~1.06 peak scale at
         // ~330 ms, then one faint counter-swing and settle <1 s.
+        // Fresh takeover: restart the drop-in from above the frame.
+        if target_alpha > 0.0 && p.island_alpha < 0.02 && p.island_pop < 0.05 {
+            p.island_drop = 0.0;
+            p.island_drop_vel = 0.0;
+            p.island_w = 0.0;
+            p.island_w_vel = 0.0;
+        }
         spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 10.5, 0.46);
+        // Drop-in (v17.1): underdamped, so the orb falls past its
+        // spot a touch and settles back up; scale maps 1.45 -> 1.0
+        // with the overshoot dipping ~0.93 before final size.
+        if target_alpha > 0.0 {
+            spring(&mut p.island_drop, &mut p.island_drop_vel, 1.0, 7.0, 0.52);
+        }
         if p.island_alpha < 0.02 && target_alpha == 0.0 {
             p.island_pop = 0.0;
             p.island_pop_vel = 0.0;
+            p.island_drop = 0.0;
+            p.island_drop_vel = 0.0;
             p.island_w = 0.0;
             p.island_w_vel = 0.0;
             p.island_text.clear();
@@ -1072,7 +1113,13 @@ impl crate::app::Editor {
         // deliberately NOT clamped/smoothstepped, or the overshoot
         // (the lentur part) would be flattened away. The clamp is
         // only a safety rail for pathological dt.
-        let scale = (0.70 + 0.30 * p.island_pop).clamp(0.55, 1.08);
+        let drop = p.island_drop;
+        let entering = target_alpha > 0.0 && (drop < 0.995 || p.island_drop_vel.abs() > 0.02);
+        let scale = if entering {
+            (1.45 - 0.45 * drop).clamp(0.88, 1.50)
+        } else {
+            (0.70 + 0.30 * p.island_pop).clamp(0.55, 1.08)
+        };
         ctx.request_repaint();
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -1085,15 +1132,11 @@ impl crate::app::Editor {
         let rgba = |c: [u8; 3], a: f32| {
             Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha * a) as u8)
         };
-        // Floating overlay, truly centred horizontally (v16.1, syaa:
-        // profile was too small squashed into the 24 pt tab row and
-        // the gap-nudge pushed it off-centre). Full height 62 pt ->
-        // avatar O54 (syaa: medium, not too big).
-        // It floats just below the ribbon/tab strip so
-        // it never covers Home/Model or ribbon tools; cy is fixed
-        // from the FULL height so the pop grows around its centre
-        // instead of sliding down.
-        const FULL_H: f32 = 56.0;
+        // Floating overlay, truly centred horizontally (v16.1).
+        // v17.1 (syaa, from his video): a touch smaller again and
+        // higher -- full height 50 pt, avatar ~O43, 6 pt below the
+        // ribbon/tab strip, still never covering Home/Model.
+        const FULL_H: f32 = 50.0;
         let h = FULL_H * scale;
         let strip_bottom = ["tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins"]
             .iter()
@@ -1104,9 +1147,12 @@ impl crate::app::Editor {
         let ribbon_bottom = self.hud.ribbon_rect.map(|r| r.max.y).unwrap_or(f32::MIN);
         let top = strip_bottom
             .max(ribbon_bottom)
-            .max(screen.min.y + 56.0)
-            + 12.0;
-        let cy = top + FULL_H * 0.5;
+            .max(screen.min.y + 50.0)
+            + 6.0;
+        let cy_final = top + FULL_H * 0.5;
+        // Drop-in travel: start fully above the top frame edge.
+        let travel = cy_final - (screen.min.y - FULL_H * 0.95);
+        let cy = cy_final - (1.0 - drop) * travel;
         let mut cx = screen.center().x;
 
         // Status text + crossfade bookkeeping.
@@ -1116,7 +1162,7 @@ impl crate::app::Editor {
             .unwrap_or_default();
         // Reserve room for the other AI orbs beside the pill so the
         // whole centred group stays on screen (v16.3).
-        let others_reserve = rows.len().saturating_sub(1) as f32 * 46.0;
+        let others_reserve = rows.len().saturating_sub(1) as f32 * 42.0;
         let max_w = (screen.width() - 32.0 - others_reserve).clamp(150.0, 440.0);
         // Measured ellipsis (v16.3): the old 38-char cut still painted
         // past the pill on narrow screens / wide glyphs and was hard-
@@ -1131,7 +1177,7 @@ impl crate::app::Editor {
         } else {
             brand.clone()
         };
-        let font = FontId::proportional(13.5);
+        let font = FontId::proportional(13.0);
         let suffix_w = painter
             .layout_no_wrap(suffix.clone(), font.clone(), Color32::WHITE)
             .size()
@@ -1144,11 +1190,12 @@ impl crate::app::Editor {
             text = "AI".into();
         }
         let galley = painter.layout_no_wrap(text.clone(), font, Color32::WHITE);
-        // Orb width = height; pill fits avatar + text + padding.
+        // Orb width = height; pill fits avatar + text + padding + slot.
         let target_w = if expanded {
-            (galley.size().x + FULL_H + 38.0).clamp(FULL_H + 120.0, max_w)
+            ((galley.size().x + FULL_H + 38.0).clamp(FULL_H + 110.0, max_w) + slot_w)
+                .min((screen.width() - 24.0 - others_reserve).max(FULL_H + 110.0))
         } else {
-            FULL_H
+            FULL_H + slot_w
         };
         let p = &mut self.mcp.presence;
         if p.island_text != text {
@@ -1176,7 +1223,7 @@ impl crate::app::Editor {
         // follows the spring width, so this stays smooth mid-morph.
         let others = rows.len().saturating_sub(1) as f32;
         if others > 0.0 {
-            cx -= others * 46.0 * scale * 0.5;
+            cx -= others * 42.0 * scale * 0.5;
         }
         let raw_t = p.island_text_t.clamp(0.0, 1.0);
         // Sequential crossfade (v17): old text fades/slides out
@@ -1253,12 +1300,24 @@ impl crate::app::Editor {
         }
         let pulse = 0.55 + 0.45 * (time * 2.2).sin();
         painter.rect_stroke(pill, radius, Stroke::new(1.6, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
+        // Screenshot landing slot at the right end (v17.1).
+        if slot_open > 0.02 {
+            let slot = Rect::from_min_max(
+                Pos2::new(pill.max.x - slot_w * scale + 6.0 * scale, pill.min.y + 7.0 * scale),
+                Pos2::new(pill.max.x - 6.0 * scale, pill.max.y - 7.0 * scale),
+            );
+            self.mcp.presence.island_slot = Some(slot);
+            painter.rect_filled(slot, CornerRadius::same(11), rgba(lead, 0.10 * slot_open));
+            painter.rect_stroke(slot, CornerRadius::same(11), Stroke::new(1.2, rgba(lead, 0.38 * slot_open)), egui::StrokeKind::Inside);
+        } else {
+            self.mcp.presence.island_slot = None;
+        }
 
         // Lead avatar: round, left inside the pill (centred as orb).
         // During the idle-shrink squash w < h briefly; size/centre
         // the avatar from the narrower dimension so it squashes
         // with the pill instead of poking out of it. At rest w >= h
-        // and this is the usual O54.
+        // and this is the usual ~O43.
         let orb_d = w.min(h);
         let av_r = (orb_d * 0.5 - 4.0).max(8.0);
         let av_c = Pos2::new(pill.min.x + orb_d * 0.5, cy);
@@ -1291,9 +1350,9 @@ impl crate::app::Editor {
                 // During the morph the pill is narrower than the final
                 // text: ellipsize to the CURRENT width so glyphs never
                 // paint past the rounded edge / hard-clip mid-word.
-                let avail = (pill.max.x - tx - 14.0).max(0.0);
-                let shown = ellipsize(&painter, txt, FontId::proportional(13.5), avail);
-                let g = painter.layout_no_wrap(shown, FontId::proportional(13.5), Color32::WHITE);
+                let avail = (pill.max.x - slot_w * scale - tx - 14.0).max(0.0);
+                let shown = ellipsize(&painter, txt, FontId::proportional(13.0), avail);
+                let g = painter.layout_no_wrap(shown, FontId::proportional(13.0), Color32::WHITE);
                 clip.galley(
                     Pos2::new(tx, cy - g.size().y * 0.5 + dy),
                     g,
@@ -1306,9 +1365,9 @@ impl crate::app::Editor {
 
         // Other AIs: small orbs beside the pill, following its morph.
         for (i, (brand_i, mono, col, col2, _st, _age)) in rows.iter().enumerate().skip(1) {
-            let r = 17.0 * scale;
+            let r = 15.0 * scale;
             let centre = Pos2::new(
-                pill.max.x + 10.0 * scale + r + (i - 1) as f32 * 46.0 * scale,
+                pill.max.x + 10.0 * scale + r + (i - 1) as f32 * 42.0 * scale,
                 cy,
             );
             painter.circle_stroke(centre, r + 2.5, Stroke::new(2.0, rgba(*col, 0.45 * pulse)));
@@ -1756,7 +1815,7 @@ impl crate::app::Editor {
         }
         let Some(fx) = &mut self.mcp.presence.shot_fx else { return };
         let t = fx.started.elapsed().as_secs_f32();
-        if t > 1.30 {
+        if t > 1.55 {
             self.mcp.presence.shot_fx = None;
             return;
         }
@@ -1792,14 +1851,21 @@ impl crate::app::Editor {
             );
         }
         let Some(tex) = tex else { return };
-        // Flight path: bottom-right -> island centre, bezier lift.
+        // Flight path: bottom-right -> the slot at the pill's
+        // RIGHT end (v17.1), never the avatar/text centre.
         let start = Pos2::new(screen.max.x - 138.0, screen.max.y - 96.0);
         let target = self
             .mcp
             .presence
-            .island_rect
+            .island_slot
             .map(|r| r.center())
-            .unwrap_or(Pos2::new(screen.center().x, screen.min.y + 90.0));
+            .or_else(|| {
+                self.mcp
+                    .presence
+                    .island_rect
+                    .map(|r| Pos2::new(r.max.x - 29.0, r.center().y))
+            })
+            .unwrap_or(Pos2::new(screen.center().x + 90.0, screen.min.y + 84.0));
         let fly = ((t - 0.30) / 0.65).clamp(0.0, 1.0);
         let fe = fly * fly * (3.0 - 2.0 * fly);
         let ctrl = Pos2::new(
@@ -1812,12 +1878,14 @@ impl crate::app::Editor {
         );
         // Pop-in scale, then shrink into the island; fade at the end.
         let pop = ((t / 0.22).clamp(0.0, 1.0)).sqrt();
+        // Shrinks to fit inside the right-end slot (~46x29).
         let size = Vec2::new(
-            (224.0 + (54.0 - 224.0) * fe) * pop,
-            (140.0 + (34.0 - 140.0) * fe) * pop,
+            (224.0 + (46.0 - 224.0) * fe) * pop,
+            (140.0 + (29.0 - 140.0) * fe) * pop,
         );
-        let alpha = if t > 1.02 {
-            (1.0 - (t - 1.02) / 0.26).clamp(0.0, 1.0)
+        // Fades inside the slot while the slot closes smooth.
+        let alpha = if t > 1.05 {
+            (1.0 - (t - 1.05) / 0.30).clamp(0.0, 1.0)
         } else {
             1.0
         };
