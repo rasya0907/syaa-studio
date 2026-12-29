@@ -109,6 +109,8 @@ impl ManageAddonsDialog {
             .resizable(true)
             .default_pos(default_pos)
             .default_size(Vec2::new(default_w, default_h))
+            .max_size(Vec2::new(max_w, max_h))
+            .constrain_to(screen.shrink(14.0))
             .min_size(Vec2::new(660.0_f32.min(max_w), 440.0_f32.min(max_h)))
             .show(ctx, |ui| {
                 // Status banner (when set)

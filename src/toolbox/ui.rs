@@ -394,8 +394,8 @@ impl Editor {
                 ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 let w = (ui.available_width() - 70.0).max(60.0);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::hover());
-                ui.painter().rect(r, 4.0, theme::panel_dark(), Stroke::new(1.0, if self.toolbox.ui.search_focused { theme::select() } else { theme::divider() }), StrokeKind::Inside);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::hover());
+                ui.painter().rect(r, r.height() * 0.5, theme::panel_dark(), Stroke::new(1.0, if self.toolbox.ui.search_focused { theme::select() } else { theme::divider() }), StrokeKind::Inside);
                 let go_r = Rect::from_center_size(Pos2::new(r.min.x + 14.0, r.center().y), Vec2::splat(22.0));
                 let go_resp = ui.interact(go_r, ui.id().with("tbsearchgo"), Sense::click());
                 icon(
@@ -411,6 +411,9 @@ impl Editor {
                     .hint_text("Search")
                     .frame(egui::Frame::NONE)
                     .desired_width(text_r.width())
+                    // Fill the pill height so placeholder/typed text centre
+                    // vertically (same fix as Settings search, v11.3).
+                    .min_size(text_r.size())
                     .vertical_align(egui::Align::Center);
                 let resp = ui.put(text_r, te);
                 self.toolbox.ui.search_focused = resp.has_focus();
@@ -1556,6 +1559,8 @@ impl Editor {
                 let te = egui::TextEdit::singleline(&mut self.toolbox.st.inv_query)
                     .id(ui.id().with("tb_inv_search"))
                     .hint_text("Search")
+                    .margin(egui::Margin::symmetric(10, 6))
+                    .vertical_align(egui::Align::Center)
                     .desired_width(ui.available_width() - 8.0);
                 let resp = ui.add(te);
                 if resp.gained_focus() {
@@ -1828,6 +1833,8 @@ impl Editor {
                         egui::TextEdit::singleline(&mut self.toolbox.ui.creator_text)
                             .id(ui.id().with("tb_creator_search"))
                             .hint_text("Search by Creator")
+                            .margin(egui::Margin::symmetric(10, 6))
+                            .vertical_align(egui::Align::Center)
                             .desired_width(f32::INFINITY),
                     );
                     if cr.gained_focus() {

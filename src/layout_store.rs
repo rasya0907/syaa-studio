@@ -25,10 +25,9 @@ use crate::studio_ui::{RibbonTab, RunType};
 const VERSION: u32 = 1;
 /// How often a changed layout is written while running (and on exit).
 /// Web / mobile browsers rarely deliver exit hooks before reload, so flush fast.
-#[cfg(target_arch = "wasm32")]
+/// Native Android is the same: the app can be swipe-killed at any moment, so
+/// v11.3 flushes layout changes at the web cadence everywhere instead of 2s.
 const SAVE_EVERY: Duration = Duration::from_millis(350);
-#[cfg(not(target_arch = "wasm32"))]
-const SAVE_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SavedTab {
@@ -587,8 +586,8 @@ impl Saver {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let tmp = p.with_extension("json.tmp");
-            if std::fs::write(&tmp, &text).is_ok() && std::fs::rename(&tmp, &p).is_ok() {
+            // Atomic + fsynced (v11.3): kill/power cut keeps the old layout.
+            if rustudio_core::replace_file::replace_file(&p, text.as_bytes()).is_ok() {
                 self.last = Some(text);
             }
         }

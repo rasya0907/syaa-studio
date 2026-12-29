@@ -96,6 +96,11 @@ const STRINGS: &[(&str, [&str; 7])] = &[
     ("code_hint", ["Kode 6 digit muncul, konfirmasi di roblox.com dari browser yang sudah login.", "Shows a code to confirm on roblox.com, in the browser you're signed in to", "roblox.comでコードを確認してください。", "Kod untuk disahkan di roblox.com.", "Muestra un código para confirmar en roblox.com.", "在 roblox.com 确认代码。", "roblox.com에서 코드를 확인하세요."]),
     ("enter_code", ["Masukkan kode ini di Roblox", "Enter this code on Roblox", "このコードをRobloxに入力", "Masukkan kod ini di Roblox", "Ingresa este código en Roblox", "在 Roblox 输入此代码", "Roblox에 이 코드 입력"]),
     ("copy_code", ["Salin kode", "Copy code", "コードをコピー", "Salin kod", "Copiar código", "复制代码", "코드 복사"]),
+    ("add_account", ["Tambah Akun", "Add account", "アカウント追加", "Tambah Akaun", "Añadir cuenta", "添加账号", "계정 추가"]),
+    ("refresh_avatar", ["Segarkan Avatar", "Refresh Avatar", "アバター更新", "Segarkan Avatar", "Actualizar avatar", "刷新头像", "아바타 새로고침"]),
+    ("refreshing_avatar", ["Menyegarkan avatar…", "Refreshing avatar…", "アバター更新中…", "Menyegarkan avatar…", "Actualizando avatar…", "正在刷新头像…", "아바타 새로고침 중…"]),
+    ("sign_out", ["Keluar", "Sign out", "サインアウト", "Log keluar", "Cerrar sesión", "退出登录", "로그아웃"]),
+    ("check_session", ["Periksa sesi lagi", "Check the session again", "セッションを再確認", "Semak sesi lagi", "Comprobar la sesión", "重新检查会话", "세션 다시 확인"]),
     ("open_roblox", ["Buka Roblox ↗", "Open Roblox ↗", "Robloxを開く ↗", "Buka Roblox ↗", "Abrir Roblox ↗", "打开 Roblox ↗", "Roblox 열기 ↗"]),
     ("studio_settings", ["Pengaturan Studio", "Studio Settings", "Studio設定", "Tetapan Studio", "Ajustes de Studio", "Studio 设置", "Studio 설정"]),
     ("search", ["Cari…", "Search…", "検索…", "Cari…", "Buscar…", "搜索…", "검색…"]),
@@ -106,6 +111,8 @@ const STRINGS: &[(&str, [&str; 7])] = &[
     ("mcp_connect", ["Sambungkan", "Connect", "接続", "Sambung", "Conectar", "连接", "연결"]),
     ("mcp_activity", ["Aktivitas", "Activity", "アクティビティ", "Aktiviti", "Actividad", "活动", "활동"]),
     ("mcp_steps", ["1) Nyalakan server MCP  2) Pilih preset izin  3) Salin URL/JSON ke AI kamu, lalu approve. AI membaca batasannya lewat session_info.", "1) Turn the MCP server on  2) Pick a permission preset  3) Copy the URL/JSON into your AI, then approve. The AI reads its limits via session_info.", "1) MCPサーバーON 2) 権限プリセット 3) URL/JSONをコピーして承認。", "1) Hidupkan server MCP 2) Pilih preset kebenaran 3) Salin URL/JSON ke AI, approve.", "1) Activa MCP 2) Elige permisos 3) Copia URL/JSON a tu IA y aprueba.", "1) 开启 MCP 2) 选择权限预设 3) 复制 URL/JSON 到 AI 并批准。", "1) MCP 켜기 2) 권한 프리셋 3) URL/JSON 복사 후 승인."]),
+    ("mcp_ai_desc", ["Sambungkan AI (Muse, ChatGPT, Gemini, Qwen, DeepSeek, dan lainnya) ke Syaa Studio lewat MCP. Panel yang sama dengan di editor: Umum, Izin, Sambungkan, Aktivitas — preset dan permission tersimpan dan tetap sama dari mana pun dibuka, tanpa harus buka place dulu.", "Connect an AI (Muse, ChatGPT, Gemini, Qwen, DeepSeek, and more) to Syaa Studio over MCP. The same panel as in the editor: General, Permissions, Connect, Activity — presets and permissions are saved and stay in sync wherever you open it, no place needed first.", "AIをMCPでSyaa Studioに接続。エディタと同じパネルで、設定は保存されます。", "Sambungkan AI ke Syaa Studio melalui MCP. Panel yang sama seperti dalam editor; preset dan kebenaran disimpan.", "Conecta una IA a Syaa Studio por MCP. El mismo panel que en el editor; los permisos se guardan.", "通过 MCP 将 AI 连接到 Syaa Studio。与编辑器相同的面板，权限会保存。", "MCP로 AI를 Syaa Studio에 연결하세요. 편집기와 같은 패널이며 권한이 저장됩니다."]),
+    ("mcp_open_panel", ["Buka Panel MCP", "Open MCP Panel", "MCPパネルを開く", "Buka Panel MCP", "Abrir panel MCP", "打开 MCP 面板", "MCP 패널 열기"]),
     ("cat_appearance", ["Tampilan", "Appearance", "外観", "Penampilan", "Apariencia", "外观", "모양"]),
     ("cat_interface", ["Antarmuka", "Interface", "インターフェース", "Antara Muka", "Interfaz", "界面", "인터페이스"]),
     ("cat_performance", ["Performa", "Performance", "パフォーマンス", "Prestasi", "Rendimiento", "性能", "성능"]),
@@ -127,6 +134,8 @@ const STRINGS: &[(&str, [&str; 7])] = &[
     ("reset_confirm_body", ["Reset semua pengaturan Studio ke default?", "Reset every Studio setting to its default?", "すべてのStudio設定をリセットしますか？", "Reset semua tetapan Studio ke default?", "¿Restablecer todos los ajustes de Studio?", "将所有 Studio 设置重置为默认？", "모든 Studio 설정을 기본값으로 초기화할까요?"]),
     ("new_script", ["Script Baru", "New Script", "新規スクリプト", "Script Baharu", "Nuevo script", "新建脚本", "새 스크립트"]),
     ("open", ["Buka", "Open", "開く", "Buka", "Abrir", "打开", "열기"]),
+    ("exit_place", ["Keluar dari Place", "Exit Place", "プレイスを閉じる", "Keluar dari Place", "Salir del lugar", "退出场景", "플레이스 나가기"]),
+    ("exit_app", ["Keluar Aplikasi", "Exit App", "アプリを終了", "Keluar Aplikasi", "Salir de la aplicación", "退出应用", "앱 종료"]),
 ];
 
 #[cfg(test)]

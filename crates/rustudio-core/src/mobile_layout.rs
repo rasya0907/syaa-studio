@@ -1712,7 +1712,10 @@ impl MobileLayoutConfig {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(json) = self.to_json_pretty() {
-            let _ = std::fs::write(&path, json);
+            // Atomic + fsynced (v11.3): this used to write in place, so a
+            // kill mid-write corrupted the mobile layout (haptics, drawer
+            // positions) and the next start fell back to defaults.
+            let _ = crate::replace_file::replace_file(&path, json.as_bytes());
         }
     }
 }

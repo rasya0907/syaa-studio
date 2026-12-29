@@ -103,22 +103,11 @@ impl Editor {
         .align_alternatives(&[])
         .frame(frame)
         .show(|ui| {
-            // Smooth 180ms ease-out entrance, repaint only while animating.
-            let now = ui.input(|i| i.time);
-            let key = egui::Id::new("account_popover_opened_at");
-            let opened = ui.ctx().data(|d| d.get_temp::<f64>(key));
-            let opened = match opened {
-                Some(t) if now - t < 1.0 => t,
-                _ => {
-                    ui.ctx().data_mut(|d| d.insert_temp(key, now));
-                    now
-                }
-            };
-            let t = ((now - opened) / 0.18).clamp(0.0, 1.0) as f32;
-            if t < 1.0 {
-                ui.ctx().request_repaint();
-            }
-            ui.multiply_opacity(1.0 - (1.0 - t).powi(3));
+            // v11.2 anti-ghost: no entrance fade. The old fade reset its
+            // open timestamp whenever it was older than 1s, so an open
+            // popover fell to opacity 0 and faded in again every second
+            // (the kedip-kedip syaa saw). Opaque from the first frame,
+            // zero repaint without interaction — same fix as v10/v10.2.
             ui.set_width(w);
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
             egui::ScrollArea::vertical()
@@ -381,7 +370,7 @@ impl Editor {
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
                     let hover = resp.hovered() && !busy;
                     if hover {
-                        ui.painter().rect_filled(r.shrink2(egui::vec2(6.0, 1.0)), 4.0, theme::hover_bg());
+                        ui.painter().rect_filled(r.shrink2(egui::vec2(6.0, 1.0)), 8.0, theme::hover_bg());
                     }
                     let head = egui::Rect::from_min_size(egui::pos2(r.min.x + 16.0, r.center().y - 14.0), egui::vec2(28.0, 28.0));
                     a.paint_head(ui, head, x.id, &x.name);
@@ -422,7 +411,7 @@ impl Editor {
             } else {
                 ui.add_space(6.0);
             }
-            if pop_row(ui, "user-plus", "Add account", !a.busy()).clicked() {
+            if pop_row(ui, "user-plus", rustudio_core::i18n::tr("add_account"), !a.busy()).clicked() {
                 a.adding = true;
                 a.add_error = None;
                 a.confirm_remove = None;
@@ -432,14 +421,14 @@ impl Editor {
             ui.add_space(6.0);
             if signed {
                 let refreshing = a.avatar_loading();
-                let refresh_label = if refreshing { "Refreshing avatar…" } else { "Refresh Avatar" };
+                let refresh_label = if refreshing { rustudio_core::i18n::tr("refreshing_avatar") } else { rustudio_core::i18n::tr("refresh_avatar") };
                 if pop_row(ui, "refresh", refresh_label, !refreshing && !a.busy()).clicked() {
                     todo = Some(Do::RefreshAvatar);
                 }
-                if pop_row(ui, "logout", "Sign out", !a.busy()).clicked() {
+                if pop_row(ui, "logout", rustudio_core::i18n::tr("sign_out"), !a.busy()).clicked() {
                     todo = Some(Do::SignOut);
                 }
-            } else if pop_row(ui, "refresh", "Check the session again", !a.busy()).clicked() {
+            } else if pop_row(ui, "refresh", rustudio_core::i18n::tr("check_session"), !a.busy()).clicked() {
                 todo = Some(Do::Retry);
             }
             ui.add_space(6.0);
@@ -515,7 +504,7 @@ fn pop_row(ui: &mut egui::Ui, icon: &str, label: &str, enabled: bool) -> egui::R
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), sense);
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(r.shrink2(egui::vec2(6.0, 1.0)), 4.0, theme::hover_bg());
+        ui.painter().rect_filled(r.shrink2(egui::vec2(6.0, 1.0)), 8.0, theme::hover_bg());
     }
     let c = if enabled { theme::text() } else { theme::text_dim() };
     let ir = egui::Rect::from_center_size(egui::pos2(r.min.x + 30.0, r.center().y), egui::vec2(17.0, 17.0));

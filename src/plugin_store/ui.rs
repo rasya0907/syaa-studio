@@ -255,12 +255,14 @@ pub fn show_with_suite(
         .id(egui::Id::new("manage_plugins"))
         .frame(
             egui::Frame::window(&ctx.global_style())
-                .corner_radius(egui::CornerRadius::same(16))
+                .corner_radius(egui::CornerRadius::same(20))
                 .inner_margin(egui::Margin::same(12)),
         )
         .open(&mut open)
         .default_pos(def_pos)
         .default_size([win_w, win_h])
+        .max_size([max_w, max_h])
+        .constrain_to(screen.shrink(14.0))
         .min_width(480.0_f32.min(max_w))
         .collapsible(false)
         .show(ctx, |ui| {

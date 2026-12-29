@@ -987,15 +987,26 @@ pub fn saved_value(key: &str) -> Option<Value> {
 /// The dialog: a new value (None = back to the default). Kept in memory for
 /// any run; written only when a file was loaded.
 pub fn set(key: &str, v: Option<Value>) {
-    let mut s = STORE.write().unwrap();
-    let vals = s.vals.get_or_insert_with(Default::default);
-    let changed = match v {
-        Some(v) => vals.insert(key.to_string(), v.clone()).as_ref() != Some(&v),
-        None => vals.remove(key).is_some(),
+    let changed = {
+        let mut s = STORE.write().unwrap();
+        let vals = s.vals.get_or_insert_with(Default::default);
+        let changed = match v {
+            Some(v) => vals.insert(key.to_string(), v.clone()).as_ref() != Some(&v),
+            None => vals.remove(key).is_some(),
+        };
+        sync_cached_bool_flag(key, vals.get(key));
+        if changed {
+            s.dirty = Some(Instant::now());
+        }
+        changed
     };
-    sync_cached_bool_flag(key, vals.get(key));
+    // Syaa Studio v11.3: every change is written through immediately, not
+    // debounced — Android can kill the app (swipe-close, low memory) at any
+    // moment, and a theme/language/MCP-adjacent choice made a split second
+    // before must already be on disk. The file is a few KB; `tick` remains
+    // as a backstop for anything that only marks dirty.
     if changed {
-        s.dirty = Some(Instant::now());
+        flush();
     }
 }
 
@@ -1021,10 +1032,10 @@ pub fn flush() {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let tmp = file.with_extension("json.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &file);
-    }
+    // Atomic + fsynced replace: a kill or power cut mid-write keeps the
+    // previous settings file intact instead of a truncated one that the
+    // next start would ignore (losing every choice at once).
+    let _ = crate::replace_file::replace_file(&file, text.as_bytes());
     }
 }
 

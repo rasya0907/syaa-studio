@@ -26,19 +26,22 @@ const LABEL_COL_WIDTH: f32 = 166.0;
 const STUDIO_BLUE: Color32 = Color32::from_rgb(0, 162, 255);
 const STUDIO_BLUE_HOVER: Color32 = Color32::from_rgb(38, 178, 255);
 const STUDIO_GREEN: Color32 = Color32::from_rgb(52, 199, 89);
-// Syaa Hub premium panel language (v8): deep navy surfaces, royal-blue
-// accents, cream text. Fixed dark palette on purpose — the MCP panel must
-// never fall back to the flat light "cheap" look from the v6 screenshot,
-// whatever UI theme is active. UICorner radii: 10 small / 14 card / 20 dialog.
-const BRAND_BG: Color32 = Color32::from_rgb(7, 10, 26);
-const BRAND_CARD: Color32 = Color32::from_rgb(13, 18, 42);
-const BRAND_CARD_ALT: Color32 = Color32::from_rgb(19, 26, 58);
-const BRAND_ROYAL: Color32 = Color32::from_rgb(36, 71, 224);
-const BRAND_ROYAL_LIGHT: Color32 = Color32::from_rgb(96, 140, 255);
-const BRAND_CREAM: Color32 = Color32::from_rgb(244, 234, 216);
-const BRAND_DIM: Color32 = Color32::from_rgb(168, 178, 205);
-const BRAND_BORDER: Color32 = Color32::from_rgba_premultiplied(31, 42, 72, 72);
-const BRAND_HOVER: Color32 = Color32::from_rgba_premultiplied(12, 18, 36, 36);
+// Syaa Hub premium panel language (v8 radii 10 small / 14 card / 20 dialog),
+// v11: colours follow the ACTIVE theme tokens instead of a fixed dark navy
+// palette, so the MCP panel is in sync under Claymorphism Light as well as
+// Syaa Hub dark. Premium comes from the card/border/accent structure, and
+// text always uses the theme's own text tokens (readable by construction).
+fn brand_bg() -> Color32 { theme::bg() }
+fn brand_card() -> Color32 { theme::panel() }
+fn brand_card_alt() -> Color32 { theme::panel_alt() }
+fn brand_royal() -> Color32 { theme::accent() }
+fn brand_royal_light() -> Color32 { theme::accent().lerp_to_gamma(Color32::WHITE, 0.25) }
+fn brand_cream() -> Color32 { theme::text() }
+fn brand_dim() -> Color32 { theme::text_dim() }
+fn brand_border() -> Color32 { theme::divider() }
+fn brand_hover() -> Color32 { theme::hover_bg() }
+/// Text/icon colour on a selected accent surface.
+fn on_accent() -> Color32 { theme::text_on(theme::accent()) }
 
 /// Bahasa Indonesia by default; English only when the person picked it.
 fn id_lang() -> bool {
@@ -217,10 +220,11 @@ fn relay_state_badge(
 #[cfg_attr(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")), allow(dead_code))]
 fn relay_unready_warning(enabled: bool, state: Option<&RelayState>) -> Option<String> {
     if !enabled {
-        return Some(
-            "MCP Server is off — turn it on above before connecting an MCP client, or it will report \"Session not found\"."
-                .into(),
-        );
+        return Some(if id_lang() {
+            "Server MCP mati — nyalakan dulu di atas sebelum menyambungkan AI, kalau tidak AI akan melaporkan \"Session not found\".".into()
+        } else {
+            "MCP Server is off — turn it on above before connecting an MCP client, or it will report \"Session not found\".".into()
+        });
     }
     match state {
         Some(RelayState::Connected) => None,
@@ -258,7 +262,7 @@ impl Editor {
                 if let Some(p) = local_port {
                     return (STUDIO_GREEN, "Listening", format!("Listening on 127.0.0.1:{p}"));
                 }
-                return (BRAND_DIM, "Off", "Server is turned off".into());
+                return (brand_dim(), if id_lang() { "Mati" } else { "Off" }, if id_lang() { "Server MCP mati".into() } else { "Server is turned off".into() });
             };
             let state = web.state();
             let client_names: Vec<String> = self.mcp.clients().into_iter().map(|c| c.name).collect();
@@ -267,7 +271,7 @@ impl Editor {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         {
             let Some(port) = self.mcp.port() else {
-                return (BRAND_DIM, "Off", "Server is turned off".into());
+                return (brand_dim(), if id_lang() { "Mati" } else { "Off" }, if id_lang() { "Server MCP mati".into() } else { "Server is turned off".into() });
             };
             if !self.mcp.confirm.is_empty() {
                 let n = self.mcp.confirm.len();
@@ -407,7 +411,13 @@ impl Editor {
                 ),
             );
             let narrow = safe.width() < 640.0 || safe.height() < 500.0 || rustudio_core::rustudio_settings::mobile_ui();
-            let pad = if narrow { Vec2::new(24.0, 24.0) } else { Vec2::splat(40.0) };
+            // v11.3: never hug the screen edges or cover the top menu bar —
+            // reserve a menu-bar strip plus a real margin on every side.
+            let safe = Rect::from_min_max(
+                Pos2::new(safe.min.x + 14.0, safe.min.y + 52.0),
+                Pos2::new((safe.max.x - 14.0).max(safe.min.x + 274.0), (safe.max.y - 14.0).max(safe.min.y + 254.0)),
+            );
+            let pad = Vec2::splat(8.0);
             let max_size = (safe.size() - pad).max(Vec2::new(260.0, 220.0));
             let def_size = if narrow {
                 max_size
@@ -432,10 +442,10 @@ impl Editor {
                 .title_bar(false)
                 .frame(
                     egui::Frame::window(&ctx.global_style())
-                        .fill(BRAND_BG)
+                        .fill(brand_bg())
                         .corner_radius(CornerRadius::same(20))
                         .inner_margin(egui::Margin::ZERO)
-                        .stroke(Stroke::new(1.0, BRAND_BORDER)),
+                        .stroke(Stroke::new(1.0, brand_border())),
                 );
             win = if narrow {
                 win.fixed_pos(def_pos).fixed_size(def_size)
@@ -461,8 +471,8 @@ impl Editor {
                 no_scroll_rects.push(footer_rect);
 
                 let p = ui.painter();
-                p.rect_filled(footer_rect, 0.0, BRAND_CARD);
-                p.rect_filled(hsep_rect, 0.0, BRAND_BORDER);
+                p.rect_filled(footer_rect, CornerRadius { nw: 0, ne: 0, sw: 20, se: 20 }, brand_card());
+                p.rect_filled(hsep_rect, 0.0, brand_border());
 
                 if narrow {
                     // Compact top tab strip for narrow / mobile screens (portrait & landscape)
@@ -473,9 +483,9 @@ impl Editor {
                     let content_outer = Rect::from_min_max(Pos2::new(full.min.x, tab_sep.max.y), Pos2::new(full.max.x, hsep_rect.min.y));
 
                     let p = ui.painter();
-                    p.rect_filled(tab_rect, 0.0, BRAND_CARD);
-                    p.rect_filled(tab_sep, 0.0, BRAND_BORDER);
-                    p.rect_filled(content_outer, 0.0, BRAND_BG);
+                    p.rect_filled(tab_rect, CornerRadius { nw: 20, ne: 20, sw: 0, se: 0 }, brand_card());
+                    p.rect_filled(tab_sep, 0.0, brand_border());
+                    p.rect_filled(content_outer, 0.0, brand_bg());
 
                     ui.scope_builder(
                         egui::UiBuilder::new()
@@ -497,7 +507,7 @@ impl Editor {
                             .max_rect(content_inner)
                             .layout(egui::Layout::top_down(egui::Align::LEFT)),
                         |ui| {
-                            ui.set_clip_rect(content_outer);
+                            ui.set_clip_rect(content_inner.intersect(content_outer));
                             egui::ScrollArea::vertical()
                                 .id_salt(("mcp_scroll", self.mcp.tab))
                                 .auto_shrink([false, false])
@@ -515,9 +525,9 @@ impl Editor {
                     let content_outer = Rect::from_min_max(Pos2::new(vsep_rect.max.x, full.min.y), Pos2::new(full.max.x, full.min.y + body_h));
 
                     let p = ui.painter();
-                    p.rect_filled(sidebar_rect, 0.0, BRAND_CARD);
-                    p.rect_filled(content_outer, 0.0, BRAND_BG);
-                    p.rect_filled(vsep_rect, 0.0, BRAND_BORDER);
+                    p.rect_filled(sidebar_rect, CornerRadius { nw: 20, ne: 0, sw: 0, se: 0 }, brand_card());
+                    p.rect_filled(content_outer, CornerRadius { nw: 0, ne: 20, sw: 0, se: 0 }, brand_bg());
+                    p.rect_filled(vsep_rect, 0.0, brand_border());
 
                     let sidebar_inner = Rect::from_min_max(
                         Pos2::new(sidebar_rect.min.x, sidebar_rect.min.y + 8.0),
@@ -543,7 +553,7 @@ impl Editor {
                             .max_rect(content_inner)
                             .layout(egui::Layout::top_down(egui::Align::LEFT)),
                         |ui| {
-                            ui.set_clip_rect(content_outer);
+                            ui.set_clip_rect(content_inner.intersect(content_outer));
                             egui::ScrollArea::vertical()
                                 .id_salt(("mcp_scroll", self.mcp.tab))
                                 .auto_shrink([false, false])
@@ -612,7 +622,7 @@ impl Editor {
                 let title = "Syaa Studio MCP";
                 ui.horizontal(|ui| {
                     crate::icons::logo(ui, 30.0);
-                    ui.add(egui::Label::new(RichText::new(title).strong().size(13.5).color(BRAND_CREAM)).truncate());
+                    ui.add(egui::Label::new(RichText::new(title).strong().size(13.5).color(brand_cream())).truncate());
                 });
                 ui.add_space(4.0);
                 let pill_bg = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 32);
@@ -631,7 +641,7 @@ impl Editor {
             });
 
         let (div_r, _) = ui.allocate_exact_size(Vec2::new(SIDEBAR_WIDTH, 1.0), Sense::hover());
-        ui.painter().rect_filled(div_r, 0.0, BRAND_BORDER);
+        ui.painter().rect_filled(div_r, 0.0, brand_border());
         ui.add_space(6.0);
 
         for tab in Tab::ALL {
@@ -647,20 +657,20 @@ impl Editor {
                     resp.is_pointer_button_down_on(),
                 );
             } else if resp.hovered() {
-                p.rect_filled(r.shrink2(egui::vec2(6.0, 2.0)), 12.0, BRAND_HOVER);
+                p.rect_filled(r.shrink2(egui::vec2(6.0, 2.0)), 12.0, brand_hover());
             }
 
             let icon_col = if selected {
-                Color32::WHITE
+                on_accent()
             } else if resp.hovered() {
-                BRAND_CREAM
+                brand_cream()
             } else {
-                BRAND_DIM
+                brand_dim()
             };
             let icon_r = Rect::from_center_size(Pos2::new(r.min.x + 22.0, r.center().y), Vec2::splat(16.0));
             rustudio_engine::ti::paint(p, icon_r, tab.icon(), icon_col);
 
-            let text_col = if selected { Color32::WHITE } else { BRAND_CREAM };
+            let text_col = if selected { on_accent() } else { brand_cream() };
             p.text(
                 Pos2::new(r.min.x + 38.0, r.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -671,7 +681,7 @@ impl Editor {
 
             if tab == Tab::Activity && !self.mcp.activity.is_empty() {
                 let count = self.mcp.activity.len().to_string();
-                let badge_col = if !self.mcp.confirm.is_empty() { theme::warn() } else { BRAND_DIM };
+                let badge_col = if !self.mcp.confirm.is_empty() { theme::warn() } else { brand_dim() };
                 p.text(
                     Pos2::new(r.max.x - 14.0, r.center().y),
                     egui::Align2::RIGHT_CENTER,
@@ -706,9 +716,9 @@ impl Editor {
             if selected {
                 crate::mobile_ui::paint_brand_surface(p, pill, 12, resp.is_pointer_button_down_on());
             } else if resp.is_pointer_button_down_on() {
-                p.rect_filled(pill, 12.0, BRAND_HOVER);
+                p.rect_filled(pill, 12.0, brand_hover());
             }
-            let col = if selected { Color32::WHITE } else { BRAND_DIM };
+            let col = if selected { on_accent() } else { brand_dim() };
             let label = if tab == Tab::Activity && !self.mcp.activity.is_empty() {
                 format!("{} ({})", tab.label(), self.mcp.activity.len())
             } else {
@@ -763,7 +773,7 @@ impl Editor {
                 let (dr, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
                 ui.painter().circle_filled(dr.center(), 4.0, col);
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new(text).size(12.0).color(BRAND_DIM)).truncate());
+                ui.add(egui::Label::new(RichText::new(text).size(12.0).color(brand_dim())).truncate());
             });
         });
     }
@@ -773,7 +783,7 @@ impl Editor {
         if touch_sized {
             ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(44.0);
         }
-        ui.label(RichText::new(self.mcp.tab.label()).size(20.0).strong().color(BRAND_CREAM));
+        ui.label(RichText::new(self.mcp.tab.label()).size(20.0).strong().color(brand_cream()));
         ui.add_space(10.0);
         section_divider(ui);
         ui.add_space(12.0);
@@ -817,8 +827,8 @@ impl Editor {
             }
         };
         egui::Frame::NONE
-            .fill(BRAND_CARD)
-            .stroke(Stroke::new(1.0, BRAND_BORDER))
+            .fill(brand_card())
+            .stroke(Stroke::new(1.0, brand_border()))
             .corner_radius(CornerRadius::same(16))
             .inner_margin(egui::Margin::symmetric(14, 12))
             .show(ui, |ui| {
@@ -831,9 +841,9 @@ impl Editor {
                             RichText::new("Syaa Studio MCP")
                                 .size(14.5)
                                 .strong()
-                                .color(BRAND_CREAM),
+                                .color(brand_cream()),
                         );
-                        ui.add(egui::Label::new(RichText::new(text).size(11.5).color(BRAND_DIM)).truncate());
+                        ui.add(egui::Label::new(RichText::new(text).size(11.5).color(brand_dim())).truncate());
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::Frame::NONE
@@ -865,14 +875,14 @@ impl Editor {
                         (if id_lang() { "Preset izin" } else { "Preset" }, preset_label.to_string()),
                     ] {
                         egui::Frame::NONE
-                            .fill(BRAND_CARD_ALT)
+                            .fill(brand_card_alt())
                             .corner_radius(CornerRadius::same(10))
                             .inner_margin(egui::Margin::symmetric(9, 4))
                             .show(ui, |ui| {
                                 ui.label(
                                     RichText::new(format!("{k}: {v}"))
                                         .size(11.5)
-                                        .color(BRAND_CREAM),
+                                        .color(brand_cream()),
                                 );
                             });
                         ui.add_space(6.0);
@@ -898,7 +908,7 @@ impl Editor {
             changed |= toggle_row(ui, &mut self.mcp.settings.enabled, None, touch_sized);
             if forced {
                 ui.add_space(3.0);
-                ui.label(RichText::new("Forced on via RUSTUDIO_MCP").size(11.5).color(BRAND_DIM));
+                ui.label(RichText::new("Forced on via RUSTUDIO_MCP").size(11.5).color(brand_dim()));
             }
         });
 
@@ -910,11 +920,11 @@ impl Editor {
         ui.add_space(8.0);
         setting_row(ui, narrow, if id_lang() { "Protokol" } else { "Protocol" }, |ui| {
             #[cfg(target_arch = "wasm32")]
-            ui.label(RichText::new("Streamable HTTP (WebSocket relay + OAuth 2.1)").size(12.5).color(BRAND_CREAM));
+            ui.label(RichText::new("Streamable HTTP (WebSocket relay + OAuth 2.1)").size(12.5).color(brand_cream()));
             #[cfg(any(target_os = "ios", target_os = "android"))]
-            ui.label(RichText::new("Streamable HTTP (Local 127.0.0.1 + Cloud Relay)").size(12.5).color(BRAND_CREAM));
+            ui.label(RichText::new("Streamable HTTP (Local 127.0.0.1 + Cloud Relay)").size(12.5).color(brand_cream()));
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-            ui.label(RichText::new("Streamable HTTP (127.0.0.1)").size(12.5).color(BRAND_CREAM));
+            ui.label(RichText::new("Streamable HTTP (127.0.0.1)").size(12.5).color(brand_cream()));
         });
         ui.add_space(8.0);
 
@@ -936,9 +946,9 @@ impl Editor {
                     }
                     if let Some(p) = self.mcp.port() {
                         if self.mcp.env_port.is_some() {
-                            ui.label(RichText::new(format!("using {p} (RUSTUDIO_MCP)")).size(11.5).color(BRAND_DIM));
+                            ui.label(RichText::new(format!("using {p} (RUSTUDIO_MCP)")).size(11.5).color(brand_dim()));
                         } else if p != self.mcp.settings.port {
-                            ui.label(RichText::new(format!("using {p} (port taken)")).size(11.5).color(BRAND_DIM));
+                            ui.label(RichText::new(format!("using {p} (port taken)")).size(11.5).color(brand_dim()));
                         }
                     }
                 });
@@ -1037,7 +1047,7 @@ impl Editor {
                     section_divider(ui);
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Paired OAuth Clients").size(14.5).strong().color(Color32::WHITE));
+                        ui.label(RichText::new("Paired OAuth Clients").size(14.5).strong().color(brand_cream()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if secondary_small_btn(ui, "Revoke All", touch_sized).clicked() {
                                 w.revoke_all_oauth();
@@ -1048,7 +1058,7 @@ impl Editor {
                     for c in oauth {
                         card_frame(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(&c.name).size(12.5).color(BRAND_CREAM));
+                                ui.label(RichText::new(&c.name).size(12.5).color(brand_cream()));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if secondary_small_btn(ui, "Revoke", touch_sized).clicked() {
                                         w.revoke_client(&c.client_id);
@@ -1092,7 +1102,7 @@ impl Editor {
                 "A preset sets the tool groups and confirmation policy together. The agent reads these active limits via session_info."
             })
             .size(12.0)
-            .color(BRAND_DIM),
+            .color(brand_dim()),
         );
         ui.add_space(8.0);
         let active_preset = self.mcp.settings.groups.matching_preset();
@@ -1124,8 +1134,8 @@ impl Editor {
                     if selected {
                         crate::mobile_ui::paint_brand_surface(p, r, 14, resp.is_pointer_button_down_on());
                     } else {
-                        p.rect_filled(r, 14.0, if resp.is_pointer_button_down_on() { BRAND_CARD_ALT } else { BRAND_CARD });
-                        p.rect_stroke(r, 14.0, Stroke::new(1.0, BRAND_BORDER), egui::StrokeKind::Inside);
+                        p.rect_filled(r, 14.0, if resp.is_pointer_button_down_on() { brand_card_alt() } else { brand_card() });
+                        p.rect_stroke(r, 14.0, Stroke::new(1.0, brand_border()), egui::StrokeKind::Inside);
                     }
                     let label = if id_lang { preset.label_id() } else { preset.label() };
                     p.text(
@@ -1133,15 +1143,15 @@ impl Editor {
                         egui::Align2::LEFT_CENTER,
                         if selected { format!("✓ {label}") } else { label.to_string() },
                         FontId::proportional(13.5),
-                        Color32::WHITE,
+                        if selected { on_accent() } else { brand_cream() },
                     );
                     let desc = p.layout(
                         preset_desc(preset).to_string(),
                         FontId::proportional(11.0),
-                        if selected { Color32::from_white_alpha(215) } else { BRAND_DIM },
+                        if selected { on_accent().gamma_multiply(0.85) } else { brand_dim() },
                         r.width() - 28.0,
                     );
-                    p.galley(Pos2::new(r.min.x + 14.0, r.min.y + 30.0), desc, Color32::WHITE);
+                    p.galley(Pos2::new(r.min.x + 14.0, r.min.y + 30.0), desc, if selected { on_accent() } else { brand_cream() });
                     if resp.clicked() {
                         self.mcp.settings.groups = preset.groups();
                         self.mcp.settings.confirm = preset.confirm();
@@ -1190,7 +1200,7 @@ impl Editor {
             let hint = if id_lang { g.hint_id() } else { g.hint() };
             setting_row(ui, narrow, label, |ui| {
                 changed |= toggle_row(ui, on, Some(hint), touch_sized);
-                ui.label(RichText::new(hint).size(11.5).color(BRAND_DIM));
+                ui.label(RichText::new(hint).size(11.5).color(brand_dim()));
                 if g == Group::Live && *on {
                     ui.add_space(4.0);
                     warning_banner(
@@ -1218,7 +1228,7 @@ impl Editor {
                     .radio_value(
                         &mut self.mcp.settings.confirm,
                         c,
-                        RichText::new(if id_lang { c.label_id() } else { c.label() }).size(13.0).color(if selected { Color32::WHITE } else { BRAND_CREAM }),
+                        RichText::new(if id_lang { c.label_id() } else { c.label() }).size(13.0).color(if selected { on_accent() } else { brand_cream() }),
                     )
                     .changed();
                 ui.add_space(2.0);
@@ -1250,7 +1260,7 @@ impl Editor {
         ui.label(
             RichText::new(rustudio_core::i18n::tr("mcp_steps"))
                 .size(12.5)
-                .color(BRAND_DIM),
+                .color(brand_dim()),
         );
         ui.add_space(12.0);
         let url = self.mcp_current_url();
@@ -1368,7 +1378,7 @@ impl Editor {
             card_frame(ui, |ui| {
                 ui.add_space(12.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No MCP calls yet").size(13.0).color(BRAND_DIM));
+                    ui.label(RichText::new("No MCP calls yet").size(13.0).color(brand_dim()));
                 });
                 ui.add_space(12.0);
             });
@@ -1376,7 +1386,7 @@ impl Editor {
         }
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{} recent call(s)", self.mcp.activity.len())).size(12.0).color(BRAND_DIM));
+            ui.label(RichText::new(format!("{} recent call(s)", self.mcp.activity.len())).size(12.0).color(brand_dim()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if secondary_small_btn(ui, "Clear History", touch_sized).clicked() {
                     self.mcp.activity.retain(|a| a.ok.is_none());
@@ -1406,14 +1416,14 @@ impl Editor {
                     .id_salt(("mcp_act", a.id))
                     .show(ui, |ui| {
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Arguments").size(11.0).color(BRAND_DIM));
-                        ui.label(RichText::new(&a.args).monospace().size(11.5).color(BRAND_CREAM));
+                        ui.label(RichText::new("Arguments").size(11.0).color(brand_dim()));
+                        ui.label(RichText::new(&a.args).monospace().size(11.5).color(brand_cream()));
                         if a.ok.is_some() {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("Result").size(11.0).color(BRAND_DIM));
+                            ui.label(RichText::new("Result").size(11.0).color(brand_dim()));
                             let mut r = a.result.clone();
                             clip_text(&mut r, 1500);
-                            ui.label(RichText::new(r).monospace().size(11.5).color(BRAND_CREAM));
+                            ui.label(RichText::new(r).monospace().size(11.5).color(brand_cream()));
                         } else if waiting {
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
@@ -1450,25 +1460,25 @@ impl Editor {
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .frame(
                 egui::Frame::window(&ctx.global_style())
-                    .fill(BRAND_BG)
+                    .fill(brand_bg())
                     .corner_radius(CornerRadius::same(20))
                     .inner_margin(egui::Margin::same(18))
-                    .stroke(Stroke::new(1.0, BRAND_BORDER)),
+                    .stroke(Stroke::new(1.0, brand_border())),
             )
             .show(ctx, |ui| {
-                ui.label(RichText::new(format!("{} wants to connect via MCP (OAuth 2.1)", req.client_name)).size(14.5).strong().color(Color32::WHITE));
+                ui.label(RichText::new(format!("{} wants to connect via MCP (OAuth 2.1)", req.client_name)).size(14.5).strong().color(brand_cream()));
                 if !req.client_id.is_empty() {
                     ui.add_space(2.0);
-                    ui.label(RichText::new(format!("Client ID: {}", req.client_id)).size(11.5).color(BRAND_DIM));
+                    ui.label(RichText::new(format!("Client ID: {}", req.client_id)).size(11.5).color(brand_dim()));
                 }
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new("This client will only be able to run the tool groups enabled under Permissions, and can be revoked at any time.")
                         .size(12.0)
-                        .color(BRAND_DIM),
+                        .color(brand_dim()),
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("Expires in {:>3.0} s", left.max(0.0))).size(11.0).color(BRAND_DIM));
+                ui.label(RichText::new(format!("Expires in {:>3.0} s", left.max(0.0))).size(11.0).color(brand_dim()));
                 ui.add_space(12.0);
                 let touch_sized = mcp_touch_sized(ctx.content_rect().width() < 640.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1518,10 +1528,10 @@ impl Editor {
             .max_width(screen.width() - 16.0)
             .frame(
                 egui::Frame::window(&ctx.global_style())
-                    .fill(BRAND_BG)
+                    .fill(brand_bg())
                     .corner_radius(CornerRadius::same(20))
                     .inner_margin(egui::Margin::same(18))
-                    .stroke(Stroke::new(1.0, BRAND_BORDER)),
+                    .stroke(Stroke::new(1.0, brand_border())),
             );
         win = if touch {
             win.anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1529,7 +1539,7 @@ impl Editor {
             win.default_pos(def_pos)
         };
         win.show(ctx, |ui| {
-                ui.label(RichText::new(format!("{client} wants to run {tool}")).size(14.5).strong().color(Color32::WHITE));
+                ui.label(RichText::new(format!("{client} wants to run {tool}")).size(14.5).strong().color(brand_cream()));
                 if live {
                     ui.add_space(6.0);
                     warning_banner(ui, "This place is a live Team Create session: this change reaches every collaborator.");
@@ -1537,14 +1547,14 @@ impl Editor {
                 ui.add_space(8.0);
                 card_frame(ui, |ui| {
                     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                        ui.label(RichText::new(&args).monospace().size(11.5).color(BRAND_CREAM));
+                        ui.label(RichText::new(&args).monospace().size(11.5).color(brand_cream()));
                     });
                 });
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!("Auto-declines in {:>3.0} s · {} more waiting", left.max(0.0), self.mcp.confirm.len() - 1))
                         .size(11.0)
-                        .color(BRAND_DIM),
+                        .color(brand_dim()),
                 );
                 ui.add_space(12.0);
                 let touch_sized = mcp_touch_sized(ctx.content_rect().width() < 640.0);
@@ -1577,18 +1587,18 @@ impl Editor {
 // ------------------------------------------------------------------ Studio Layout Primitives (matching game_settings_ui)
 
 fn section_heading(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).size(14.5).strong().color(Color32::WHITE));
+    ui.label(RichText::new(title).size(14.5).strong().color(brand_cream()));
 }
 
 fn section_divider(ui: &mut egui::Ui) {
     let w = ui.available_width().max(1.0);
     let (r, _) = ui.allocate_exact_size(Vec2::new(w, 1.0), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, BRAND_BORDER);
+    ui.painter().rect_filled(r, 0.0, brand_border());
 }
 
 fn setting_row(ui: &mut egui::Ui, narrow: bool, label: &str, body: impl FnOnce(&mut egui::Ui)) {
     if narrow {
-        ui.label(RichText::new(label).size(13.0).strong().color(BRAND_CREAM));
+        ui.label(RichText::new(label).size(13.0).strong().color(brand_cream()));
         ui.add_space(4.0);
         body(ui);
         return;
@@ -1601,7 +1611,7 @@ fn setting_row(ui: &mut egui::Ui, narrow: bool, label: &str, body: impl FnOnce(&
                 ui.set_min_width(LABEL_COL_WIDTH);
                 ui.set_max_width(LABEL_COL_WIDTH);
                 ui.add_space(2.0);
-                ui.add(egui::Label::new(RichText::new(label).size(13.0).color(BRAND_CREAM)).wrap());
+                ui.add(egui::Label::new(RichText::new(label).size(13.0).color(brand_cream())).wrap());
             },
         );
         ui.add_space(10.0);
@@ -1622,7 +1632,7 @@ fn toggle_row(ui: &mut egui::Ui, value: &mut bool, tooltip: Option<&str>, touch_
                 RichText::new(if *value { if id_lang() { "Nyala" } else { "On" } } else if id_lang() { "Mati" } else { "Off" })
                     .size(12.5)
                     .strong()
-                    .color(if *value { STUDIO_BLUE } else { BRAND_DIM }),
+                    .color(if *value { STUDIO_BLUE } else { brand_dim() }),
             )
             .sense(Sense::click()),
         );
@@ -1653,11 +1663,11 @@ fn studio_toggle(ui: &mut egui::Ui, on: &mut bool, touch_sized: bool) -> egui::R
     let radius = rect.height() * 0.5;
     let hovered = resp.hovered() && !touch_sized;
     let bg = if *on {
-        if hovered { BRAND_ROYAL_LIGHT } else { BRAND_ROYAL }
+        if hovered { brand_royal_light() } else { brand_royal() }
     } else if hovered {
-        Color32::from_rgb(76, 80, 92)
+        theme::divider()
     } else {
-        Color32::from_rgb(60, 63, 74)
+        theme::panel_alt()
     };
     p.rect_filled(rect, radius, bg);
     // v10.2: knob snaps to final state (no animate_bool on auto resp.id).
@@ -1668,8 +1678,8 @@ fn studio_toggle(ui: &mut egui::Ui, on: &mut bool, touch_sized: bool) -> egui::R
 
 fn card_frame(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
-        .fill(BRAND_CARD)
-        .stroke(Stroke::new(1.0, BRAND_BORDER))
+        .fill(brand_card())
+        .stroke(Stroke::new(1.0, brand_border()))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
@@ -1680,12 +1690,12 @@ fn card_frame(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
 
 fn mono_pill_box(ui: &mut egui::Ui, text: &str) {
     egui::Frame::NONE
-        .fill(BRAND_CARD)
-        .stroke(Stroke::new(1.0, BRAND_BORDER))
+        .fill(brand_card())
+        .stroke(Stroke::new(1.0, brand_border()))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(mask_bearer(text)).monospace().size(12.0).color(BRAND_CREAM)).wrap());
+            ui.add(egui::Label::new(RichText::new(mask_bearer(text)).monospace().size(12.0).color(brand_cream())).wrap());
         });
 }
 
@@ -1716,7 +1726,7 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
     let display = mask_bearer(text);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).size(13.0).strong().color(Color32::WHITE));
+            ui.label(RichText::new(title).size(13.0).strong().color(brand_cream()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let lbl = if is_recently_copied(ui.ctx(), title) { "Copied!" } else { "Copy" };
                 if secondary_small_btn(ui, lbl, touch_sized).clicked() {
@@ -1728,8 +1738,8 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
         ui.add_space(6.0);
         if rustudio_core::rustudio_settings::touch_device() {
             egui::Frame::NONE
-                .fill(BRAND_BG)
-                .stroke(Stroke::new(1.0, BRAND_BORDER))
+                .fill(brand_bg())
+                .stroke(Stroke::new(1.0, brand_border()))
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
@@ -1739,7 +1749,7 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
                         .show(ui, |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(&display).monospace().size(11.5).color(BRAND_CREAM),
+                                    RichText::new(&display).monospace().size(11.5).color(brand_cream()),
                                 )
                                 .extend(),
                             );
@@ -1776,15 +1786,15 @@ fn info_banner(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(BRAND_CREAM)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(brand_cream())).wrap());
         });
 }
 
 fn primary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) -> egui::Response {
     let min_h = if touch_sized { 44.0 } else { 30.0 };
     ui.add(
-        egui::Button::new(RichText::new(label).strong().size(13.0).color(Color32::WHITE))
-            .fill(BRAND_ROYAL)
+        egui::Button::new(RichText::new(label).strong().size(13.0).color(on_accent()))
+            .fill(brand_royal())
             .corner_radius(CornerRadius::same(10))
             .min_size(Vec2::new(min_w, min_h)),
     )
@@ -1793,9 +1803,9 @@ fn primary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) ->
 fn secondary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) -> egui::Response {
     let min_h = if touch_sized { 44.0 } else { 30.0 };
     ui.add(
-        egui::Button::new(RichText::new(label).size(13.0).color(BRAND_CREAM))
-            .fill(BRAND_CARD_ALT)
-            .stroke(Stroke::new(1.0, BRAND_BORDER))
+        egui::Button::new(RichText::new(label).size(13.0).color(brand_cream()))
+            .fill(brand_card_alt())
+            .stroke(Stroke::new(1.0, brand_border()))
             .corner_radius(CornerRadius::same(10))
             .min_size(Vec2::new(min_w, min_h)),
     )
@@ -1804,9 +1814,9 @@ fn secondary_btn(ui: &mut egui::Ui, label: &str, min_w: f32, touch_sized: bool) 
 fn secondary_small_btn(ui: &mut egui::Ui, label: &str, touch_sized: bool) -> egui::Response {
     let min_h = if touch_sized { 44.0 } else { 24.0 };
     ui.add(
-        egui::Button::new(RichText::new(label).size(12.0).color(BRAND_CREAM))
-            .fill(BRAND_CARD_ALT)
-            .stroke(Stroke::new(1.0, BRAND_BORDER))
+        egui::Button::new(RichText::new(label).size(12.0).color(brand_cream()))
+            .fill(brand_card_alt())
+            .stroke(Stroke::new(1.0, brand_border()))
             .corner_radius(CornerRadius::same(10))
             .min_size(Vec2::new(0.0, min_h)),
     )
@@ -1941,7 +1951,7 @@ mod tests {
     #[test]
     fn relay_unready_warning_explains_off_and_reconnecting_states() {
         let off = super::relay_unready_warning(false, None).expect("warning when off");
-        assert!(off.contains("MCP Server is off") && off.contains("Session not found"), "{off}");
+        assert!(off.contains("Session not found"), "{off}");
 
         let connecting = super::relay_unready_warning(true, Some(&super::RelayState::Connecting))
             .expect("warning while connecting");

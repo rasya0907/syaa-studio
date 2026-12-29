@@ -206,17 +206,18 @@ impl Editor {
                 let pad_y = if compact { 18 } else { 24 };
                 let inner_w = card_w - pad_x as f32 * 2.0;
 
-                // Vertically center the card when screen has breathing room.
-                let est_card_h = 520.0_f32;
-                let extra_top = ((screen.height() - top_pad - bot_pad - est_card_h) * 0.42).max(0.0);
+                // v11: the card always fits the safe frame (16:9 landscape
+                // phone included). Header (LANGKAH/Lewati) and footer
+                // (Kembali/Lanjut) are sticky; only the step body scrolls,
+                // inside the card, with a visible scrollbar + fade cue.
+                let card_h = (screen.height() - top_pad - bot_pad).clamp(260.0, 560.0);
+                let extra_top = ((screen.height() - top_pad - bot_pad - card_h) * 0.5).max(0.0);
                 let intro_y_shift = (1.0 - intro_ease) * 18.0;
+                let body_h = (card_h - pad_y as f32 * 2.0 - 26.0 - 57.0 - 30.0).max(110.0);
 
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // v10: opaque (opacity fade ghosted content over the backdrop).
-                        ui.add_space(top_pad + extra_top + intro_y_shift);
-                        ui.horizontal(|ui| {
+                {
+                    ui.add_space(top_pad + extra_top + intro_y_shift);
+                    ui.horizontal(|ui| {
                             let margin = ((ui.available_width() - card_w) * 0.5).max(side_pad);
                             ui.add_space(margin);
                             egui::Frame::new()
@@ -233,6 +234,7 @@ impl Editor {
                                 .show(ui, |ui| {
                                     ui.vertical(|ui| {
                                         ui.set_width(inner_w);
+                                        ui.set_height((card_h - pad_y as f32 * 2.0).max(200.0));
                                         ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
 
                                         // Top chrome: animated step progress pills + Skip (centered on one baseline)
@@ -280,26 +282,60 @@ impl Editor {
                                             Pos2::new(body_start.x - 4.0, body_start.y - 4.0),
                                             Vec2::new(inner_w + 8.0, 1200.0),
                                         );
-                                        ui.scope_builder(
-                                            egui::UiBuilder::new().max_rect(
-                                                Rect::from_min_size(
-                                                    Pos2::new(body_start.x + slide_offset, body_start.y),
-                                                    Vec2::new(inner_w, 1200.0),
+                                        let scroll_out = egui::ScrollArea::vertical()
+                                            .id_salt(("setup_step_scroll", anim.step))
+                                            .max_height(body_h)
+                                            .auto_shrink([false, false])
+                                            .scroll_bar_visibility(
+                                                egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                                            )
+                                            .show(ui, |ui| {
+                                                ui.scope_builder(
+                                                    egui::UiBuilder::new().max_rect(
+                                                        Rect::from_min_size(
+                                                            Pos2::new(body_start.x + slide_offset, ui.cursor().min.y),
+                                                            Vec2::new(inner_w, 1200.0),
+                                                        ),
+                                                    ),
+                                                    |ui| {
+                                                        ui.set_clip_rect(clip.intersect(ui.clip_rect()));
+                                                        let _ = step_opacity; // slide only, no translucent ghosting
+                                                        ui.set_width(inner_w);
+                                                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+                                                        match anim.step {
+                                                            0 => self.setup_step_theme(ui, &ctx, inner_w, compact),
+                                                            1 => self.setup_step_layout(ui, inner_w, compact, touch),
+                                                            _ => self.setup_step_account(ui, inner_w, touch),
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        // Scroll cue: fade + chevron while more
+                                        // content sits below the fold.
+                                        let max_off = (scroll_out.content_size.y - body_h).max(0.0);
+                                        if max_off > 4.0 && scroll_out.state.offset.y < max_off - 4.0 {
+                                            let fade = Rect::from_min_max(
+                                                Pos2::new(scroll_out.inner_rect.min.x, scroll_out.inner_rect.max.y - 30.0),
+                                                scroll_out.inner_rect.max,
+                                            );
+                                            let p = ui.painter();
+                                            for i in 0..3 {
+                                                let band = Rect::from_min_max(
+                                                    Pos2::new(fade.min.x, fade.min.y + i as f32 * 10.0),
+                                                    Pos2::new(fade.max.x, fade.min.y + (i as f32 + 1.0) * 10.0),
+                                                );
+                                                p.rect_filled(band, 0.0, theme::panel().gamma_multiply(0.35 + 0.3 * i as f32));
+                                            }
+                                            rustudio_engine::ti::paint(
+                                                p,
+                                                Rect::from_center_size(
+                                                    Pos2::new(fade.center().x, fade.max.y - 11.0),
+                                                    Vec2::splat(16.0),
                                                 ),
-                                            ),
-                                            |ui| {
-                                                ui.set_clip_rect(clip.intersect(ui.clip_rect()));
-                                                let _ = step_opacity; // v10: slide only, no translucent ghosting
-                                                ui.set_width(inner_w);
-                                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
-
-                                                match anim.step {
-                                                    0 => self.setup_step_theme(ui, &ctx, inner_w, compact),
-                                                    1 => self.setup_step_layout(ui, inner_w, compact, touch),
-                                                    _ => self.setup_step_account(ui, inner_w, touch),
-                                                }
-                                            },
-                                        );
+                                                "chevron-down",
+                                                theme::text_dim(),
+                                            );
+                                        }
 
                                         ui.add_space(8.0);
                                         ui.separator();
@@ -360,9 +396,8 @@ impl Editor {
                                         });
                                     });
                                 });
-                        });
-                        ui.add_space(bot_pad);
                     });
+                }
             });
 
         if let Some(next_step) = jump_to {

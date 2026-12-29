@@ -175,16 +175,20 @@ impl Editor {
             && !crate::explorer::explorer_drag_active(ctx)
             && ctx.input(|i| {
                 let area = area.expand(4.0);
-                !i.pointer.latest_pos().is_some_and(|p| area.contains(p))
-                    && !(i.pointer.any_down()
-                        && i.pointer.press_origin().is_some_and(|p| area.contains(p)))
+                // v11: never replay a snapshot while anything is scrolling
+                // or a pointer is down anywhere. Scroll offsets are not part
+                // of the cached panel state, so a wheel/touch-scroll (or a
+                // separator resize drag) could replay stale rows over the
+                // freshly scrolled/resized panel — the Explorer/Properties
+                // overlap + ghost text seen on device.
+                !i.pointer.any_down()
+                    && !i.pointer.latest_pos().is_some_and(|p| area.contains(p))
                     && i.events.iter().all(|event| {
                         matches!(
                             event,
                             Event::PointerMoved(_)
                                 | Event::MouseMoved(_)
                                 | Event::PointerGone
-                                | Event::MouseWheel { .. }
                                 | Event::Screenshot { .. }
                         )
                     })

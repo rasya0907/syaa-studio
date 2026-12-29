@@ -710,6 +710,8 @@ impl Editor {
                     egui::TextEdit::singleline(&mut self.explorer.filter)
                         .id(egui::Id::new("explorer_filter"))
                         .hint_text("Search")
+                        .margin(egui::Margin::symmetric(10, 6))
+                        .vertical_align(egui::Align::Center)
                         .desired_width(search_w),
                 );
                 self.ui_rects.insert("explorer.search", r.rect);

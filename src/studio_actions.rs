@@ -55,6 +55,17 @@ fn command_item(ui: &mut egui::Ui, command: Option<&str>, label: &str, shortcut:
     resp
 }
 
+/// Syaa Studio labels for the two ways out of the File menu, so leaving a
+/// place for the Start Page is never confused with quitting the app. The
+/// actions themselves are unchanged (`close_place` / `exit`).
+fn localized_menu_label<'a>(action: &str, label: &'a str) -> &'a str {
+    match action {
+        "close_place" => rustudio_core::i18n::tr("exit_place"),
+        "exit" => rustudio_core::i18n::tr("exit_app"),
+        _ => label,
+    }
+}
+
 /// A menu's shortcut column and width, from its longest label and effective shortcut.
 fn menu_metrics(
     ui: &egui::Ui,
@@ -67,7 +78,7 @@ fn menu_metrics(
     for m in items {
         match m {
             M::I(l, k, a) => {
-                label = label.max(width(l));
+                label = label.max(width(localized_menu_label(a, l)));
                 let eff = shortcuts.menu_display_shortcut(a, k);
                 sc = sc.max(width(&crate::studio_ui::shortcut_label(&eff)));
             }
@@ -180,7 +191,10 @@ impl Editor {
         let device_play = false;
         let open = |n: &str| Some(self.ui.panels_open.contains(n));
         match a {
-            "new" | "open" | "open_roblox" | "open_folder" | "close_place" => (edit, None),
+            "new" | "open" | "open_roblox" | "open_folder" => (edit, None),
+            // Leaving the place for the Start Page also works mid-playtest:
+            // PendingAction::Close stops the playtest first.
+            "close_place" => (true, None),
             #[cfg(not(target_arch = "wasm32"))]
             "version_history" => (edit && (self.live_team_create_place().is_some()
                 || self.game.doc.cloud.as_ref().is_some_and(|o| o.place_id != 0)), None),
@@ -1722,7 +1736,7 @@ impl Editor {
                     let label = if *a == "group" && self.game.doc.should_group_as_frame(&self.game.doc.selection) {
                         "Group as Frame"
                     } else {
-                        *label
+                        localized_menu_label(a, label)
                     };
                     let (en, ck) = self.action_state(a);
                     let eff_sc = self.ui.shortcuts.menu_display_shortcut(a, sc);
@@ -1817,6 +1831,11 @@ impl Editor {
         }
         if std::mem::take(&mut self.ui.studio_settings.open_import_studio_requested) {
             self.ui.studio_import.open_dialog();
+        }
+        if std::mem::take(&mut self.ui.studio_settings.open_mcp_requested) {
+            // Same panel/state as the editor's MCP entry; works from the
+            // start page too (mcp_windows runs there as well).
+            self.mcp.panel_open = true;
         }
         self.studio_import_ui(ctx);
         crate::studio_settings::tick();

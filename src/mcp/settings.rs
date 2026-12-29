@@ -364,9 +364,11 @@ impl McpSettings {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let write_res = opts
-            .open(&tmp)
-            .and_then(|mut f| f.write_all(text.as_bytes()));
+        let write_res = opts.open(&tmp).and_then(|mut f| {
+            // fsync before rename (v11.3): preset/permission/token changes
+            // must survive a kill or power cut, not just a clean exit.
+            f.write_all(text.as_bytes()).and_then(|()| f.sync_all())
+        });
         if let Err(e) = write_res {
             let _ = std::fs::remove_file(&tmp);
             return Err(format!("{}: {e}", tmp.display()));

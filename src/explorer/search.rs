@@ -179,13 +179,13 @@ impl Editor {
     pub(super) fn explorer_search(&mut self, ui: &mut Ui) {
         let place = self.game.doc.cloud.as_ref().map_or(0, |c| c.place_id);
         let id = Id::new("explorer_filter");
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.), Sense::hover());
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.), Sense::hover());
         let mut field = row;
-        field.max.x -= 24.;
-        let button = |x| Rect::from_min_size(egui::pos2(x, row.top()), Vec2::splat(20.));
-        let more = button(row.right() - 20.);
-        let hist = button(field.right() - 23.);
-        let clear = button(hist.left() - 1. - 20.);
+        field.max.x -= 32.;
+        let button = |x| Rect::from_min_size(egui::pos2(x, row.top()), Vec2::splat(28.));
+        let more = button(row.right() - 28.);
+        let hist = button(field.right() - 29.);
+        let clear = button(hist.left() - 1. - 28.);
         let st = &mut self.explorer.search;
         let text = &mut self.explorer.filter;
         let was_focused = ui.memory(|m| m.has_focus(id));
@@ -213,13 +213,13 @@ impl Editor {
         let painter = ui.painter();
         use rustudio_addons::chrome::Role;
         if !crate::editor_chrome::paint(painter, field, Role::Field) {
-            painter.rect_filled(field, 6, theme::panel_alt());
+            painter.rect_filled(field, field.height() * 0.5, theme::panel_alt());
         }
         if !crate::editor_chrome::paint(painter, more, Role::Control) {
-            painter.rect_filled(more, 6, theme::panel_alt());
+            painter.rect_filled(more, more.height() * 0.5, theme::panel_alt());
         }
         let mut input = field;
-        input.min.x += 5.;
+        input.min.x += 12.;
         input.max.x = if text.is_empty() {
             hist.left()
         } else {
@@ -283,7 +283,7 @@ impl Editor {
         {
             ui.painter().rect_stroke(
                 field,
-                6,
+                field.height() * 0.5,
                 Stroke::new(1.5, theme::accent()),
                 egui::StrokeKind::Outside,
             );

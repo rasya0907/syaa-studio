@@ -928,7 +928,17 @@ impl<Tab> DockArea<'_, Tab> {
                     style.separator.color_idle
                 };
 
-                ui.painter().rect_filled(separator, CornerRadius::ZERO, color);
+                // v11 (Syaa Studio): inset the painted separator from both
+                // ends of its split so the line never spears through the
+                // neighbouring panel/output corner; rounded ends match the
+                // panel radius. Hit geometry above is unchanged.
+                let mut painted = separator;
+                let end_inset = 8.0_f32.min((separator.other_dim_size() * 0.25).max(0.0));
+                painted.min.other_dim_point += end_inset;
+                painted.max.other_dim_point -= end_inset;
+                let sep_radius = ((separator.dim_size() * 0.5).round() as u8).max(1);
+                ui.painter()
+                    .rect_filled(painted, CornerRadius::same(sep_radius), color);
 
                 if style.separator.extra_interact_width > 0.0 && separator.other_dim_size() >= 18.0 {
                     let center = separator.center();

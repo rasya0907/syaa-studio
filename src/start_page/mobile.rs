@@ -1085,6 +1085,8 @@ impl Editor {
                             egui::TextEdit::singleline(&mut self.start.search)
                                 .id(search_id)
                                 .frame(Frame::NONE)
+                                .margin(Margin::symmetric(2, 0))
+                                .vertical_align(egui::Align::Center)
                                 .font(FontId::proportional(14.0))
                                 .hint_text(
                                     RichText::new(rustudio_core::i18n::tr("search_hint"))
@@ -1379,6 +1381,8 @@ impl Editor {
                             egui::TextEdit::singleline(&mut self.start.url)
                                 .id(edit_id)
                                 .frame(Frame::NONE)
+                                .margin(Margin::symmetric(2, 0))
+                                .vertical_align(egui::Align::Center)
                                 .font(FontId::proportional(14.0))
                                 .hint_text(
                                     RichText::new("Open by Place ID or Roblox URL…")

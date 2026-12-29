@@ -573,6 +573,9 @@ impl ApplicationHandler<UserEvent> for NativeLoop<'_> {
             }
         }
         rustudio_core::rustudio_settings::flush();
+        // v11.3: studio settings (DEFS) flush on suspend too — Android may
+        // kill the process while backgrounded without an exit hook.
+        crate::studio_settings::flush();
         crate::plugin_host::widgets_ui::on_exit();
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {

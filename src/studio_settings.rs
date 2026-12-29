@@ -206,7 +206,11 @@ pub struct Def {
 
 /// The first page is also the default for a new dialog.
 pub const RUSTUDIO_PAGE: usize = 0;
-pub const PAGES: &[&str] = &["Syaa Studio", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
+/// MCP & AI entry: opens the same MCP panel as the editor, so the server,
+/// presets and permissions are reachable (and identical) from Settings on
+/// the start page too, without opening a place first.
+pub const MCP_PAGE: usize = 1;
+pub const PAGES: &[&str] = &["Syaa Studio", "MCP & AI", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -442,11 +446,10 @@ pub fn flush() {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        // Written beside it, then renamed: a crash mid-write keeps the old.
-        let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &file);
-        }
+        // Atomic + fsynced replace (v11.3): a kill/power cut mid-write
+        // keeps the previous file, never a truncated one the next start
+        // would ignore.
+        let _ = rustudio_core::replace_file::replace_file(&file, text.as_bytes());
     }
 }
 
@@ -481,6 +484,9 @@ pub fn set(class: &str, prop: &str, v: Val) -> bool {
         crate::native_loop::clear_android_graphics_startup_marker();
     }
     apply(i);
+    // v11.3: write through immediately (no debounce window for an Android
+    // kill to lose the change in); `tick` stays as a backstop.
+    flush();
     true
 }
 
@@ -505,8 +511,11 @@ impl Store {
 }
 
 pub(crate) fn script_theme_changed() {
-    let mut s = store().write().unwrap();
-    if s.reset_on_switch { s.reset_colors(None); }
+    {
+        let mut s = store().write().unwrap();
+        if s.reset_on_switch { s.reset_colors(None); }
+    }
+    flush();
 }
 
 /// Every setting back to its default (Reset all settings).
@@ -525,6 +534,7 @@ pub fn reset_all() {
         crate::native_loop::clear_android_graphics_startup_marker();
     }
     apply_all();
+    flush();
 }
 
 /// Pushes a value into the engine parts that keep their own copy.
@@ -979,6 +989,8 @@ pub struct Dialog {
     pub open_theme_customizer_requested: bool,
     /// Set by the bottom bar's "Import from Studio…" button.
     pub open_import_studio_requested: bool,
+    /// Set by the MCP & AI page's button: open the shared MCP panel.
+    pub open_mcp_requested: bool,
     #[cfg(target_arch = "wasm32")]
     web_debug_tag: Option<String>,
     #[cfg(target_arch = "wasm32")]
@@ -1089,8 +1101,9 @@ impl Dialog {
 
         // Search bar (Studio: 26 px, the magnifier, "Search...").
         let sr = Rect::from_min_size(full.min + Vec2::new(DIALOG_PAD, DIALOG_PAD), Vec2::new(full.width() - DIALOG_PAD * 2.0, 42.0));
-        p.rect_filled(sr, 12.0, c::search());
-        p.rect_stroke(sr, 12.0, egui::Stroke::new(1.0, c::divider()), egui::StrokeKind::Inside);
+        // v11 search-bar standard: pill radius (h/2), icon + text centred.
+        p.rect_filled(sr, sr.height() * 0.5, c::search());
+        p.rect_stroke(sr, sr.height() * 0.5, egui::Stroke::new(1.0, c::divider()), egui::StrokeKind::Inside);
         rustudio_engine::ti::paint(&p, Rect::from_center_size(Pos2::new(sr.min.x + 18.0, sr.center().y), Vec2::splat(16.0)), "search", c::text_dim());
         let te = Rect::from_min_max(Pos2::new(sr.min.x + 34.0, sr.min.y + 4.0), Pos2::new(sr.max.x - 34.0, sr.max.y - 4.0));
         let mut search = self.search.clone();
@@ -1100,6 +1113,14 @@ impl Dialog {
                 .id(egui::Id::new("studio_settings_search"))
                 .hint_text(egui::RichText::new(rustudio_core::i18n::tr("search")).color(c::text_dim()))
                 .frame(egui::Frame::NONE)
+                .margin(egui::Margin::symmetric(2, 0))
+                // v11.3: without min_size the TextEdit only allocates its
+                // intrinsic height anchored at the top of `te`, so
+                // vertical_align centred text in that small box and the
+                // placeholder sat high vs the magnifier. Fill `te` so
+                // placeholder and typed text centre on the pill.
+                .min_size(te.size())
+                .vertical_align(egui::Align::Center)
                 .font(FontId::proportional(FONT))
                 .text_color(c::text()),
         );
@@ -1121,6 +1142,11 @@ impl Dialog {
             .filter(|&i| {
                 if i == RUSTUDIO_PAGE {
                     rustudio_core::rustudio_settings::OPTS.iter().any(|o| self.matches_opt(o))
+                } else if i == MCP_PAGE {
+                    let q = self.search.trim().to_lowercase();
+                    q.is_empty()
+                        || "mcp & ai mcp ai server preset izin permission sambungkan connect token relay"
+                            .contains(&q)
                 } else {
                     DEFS.iter().any(|d| d.page == PAGES[i] && self.matches(d))
                 }
@@ -1177,6 +1203,9 @@ impl Dialog {
         }
 
         let grid = Rect::from_min_max(Pos2::new(list.max.x + 12.0, top), Pos2::new(full.max.x - DIALOG_PAD, bottom));
+        // v11 anti-ghost: opaque backdrop under the scroll content, clipped
+        // exactly to the grid, so scrolled rows never smear over the dialog.
+        p.with_clip_rect(grid).rect_filled(grid, 14.0, c::bg());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(grid).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(grid);
         let mut area = egui::ScrollArea::vertical()
@@ -1260,6 +1289,9 @@ impl Dialog {
         if self.page == RUSTUDIO_PAGE {
             return self.rustudio_grid(ui);
         }
+        if self.page == MCP_PAGE {
+            return self.mcp_grid(ui);
+        }
         let page = PAGES[self.page];
         let rows: Vec<usize> = (0..DEFS.len()).filter(|&i| DEFS[i].page == page && self.matches(&DEFS[i])).collect();
         let w = ui.available_width();
@@ -1316,11 +1348,15 @@ impl Dialog {
                         if ui.add_enabled(any, egui::Button::new("Reset Theme Colors")).clicked() {
                             self.editing = None;
                             store().write().unwrap().reset_colors(None);
+                            flush();
                         }
                         if ui.checkbox(&mut auto, "Reset colors when switching script themes").changed() {
-                            let mut s = store().write().unwrap();
-                            s.reset_on_switch = auto;
-                            s.dirty = Some(Instant::now());
+                            {
+                                let mut s = store().write().unwrap();
+                                s.reset_on_switch = auto;
+                                s.dirty = Some(Instant::now());
+                            }
+                            flush();
                         }
                     });
                     ui.add_space(4.0);
@@ -1571,6 +1607,45 @@ impl Dialog {
     /// rustudio's own options (crates/rustudio-core/src/rustudio_settings.rs): the grid's look,
     /// each row followed by its description; a row an environment variable
     /// overrides shows that and can't be changed.
+    /// MCP & AI page: entry point to the one shared MCP panel (same state
+    /// and saved settings as from the editor), reachable from Settings on
+    /// the start page without opening a place first.
+    fn mcp_grid(&mut self, ui: &mut egui::Ui) {
+        let w = ui.available_width();
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new("MCP & AI")
+                .size(16.0)
+                .strong()
+                .color(c::text()),
+        );
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new(rustudio_core::i18n::tr("mcp_ai_desc"))
+                .size(FONT)
+                .color(c::text_dim()),
+        );
+        ui.add_space(16.0);
+        let btn = egui::Button::new(
+            egui::RichText::new(rustudio_core::i18n::tr("mcp_open_panel"))
+                .size(14.0)
+                .strong()
+                .color(egui::Color32::WHITE),
+        )
+        .fill(c::accent())
+        .corner_radius(12.0)
+        .min_size(Vec2::new(w.min(320.0), 48.0));
+        if ui.add(btn).clicked() {
+            self.open_mcp_requested = true;
+        }
+        ui.add_space(12.0);
+        ui.label(
+            egui::RichText::new(rustudio_core::i18n::tr("mcp_steps"))
+                .size(12.0)
+                .color(c::text_dim()),
+        );
+    }
+
     fn rustudio_grid(&mut self, ui: &mut egui::Ui) {
         use rustudio_core::rustudio_settings::{self as rs, OptKind, Shown, OPTS};
         // Group by category in a fixed logical order (Appearance first:

@@ -606,7 +606,8 @@ pub fn apply(ctx: &egui::Context) {
 
 pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
     let mut s = egui_dock::Style::from_egui(style);
-    let tab_rounding = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
+    // v11.2: dock tabs (incl. script tabs) share the 10pt top radius tier.
+    let tab_rounding = CornerRadius { nw: 10, ne: 10, sw: 0, se: 0 };
     s.tab_bar.bg_fill = panel_dark();
     s.tab_bar.hline_color = divider();
     s.tab_bar.height = f32::from_bits(SLOT_TAB_BAR_HEIGHT.load(Ordering::Relaxed));
@@ -637,16 +638,17 @@ pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
     s.tab.focused_with_kb_focus = s.tab.focused.clone();
     s.tab.inactive_with_kb_focus = s.tab.inactive.clone();
     s.tab.tab_body.bg_fill = panel();
-    s.tab.tab_body.inner_margin = egui::Margin::same(4);
+    s.tab.tab_body.inner_margin = egui::Margin::same(8);
     s.separator.width = f32::from_bits(SLOT_DOCK_SEPARATOR_WIDTH.load(Ordering::Relaxed));
-    if cfg!(any(target_os = "ios", target_os = "android"))
-        || rustudio_core::rustudio_settings::touch_device()
-    {
-        // Keep the full-height touch hit strip thin (~9dp total, ~2.5dp overhang
-        // per side) so it stays completely clear of Explorer's expand chevrons
-        // (+5..23dp); `egui_dock::show_separator` provides a centered 32×52dp
-        // touch grab notch for comfortable panel resizing.
-        s.separator.width = s.separator.width.max(4.0);
+    let touch_dock = cfg!(any(target_os = "ios", target_os = "android"))
+        || rustudio_core::rustudio_settings::touch_device();
+    if touch_dock {
+        // v11: one uniform 8pt gap between every docked panel (Toolbox |
+        // viewport | Explorer/Properties, Output below). The gap itself is
+        // painted in the theme background (below), so no saturated accent
+        // line runs the full height of the editor; the centered pill in
+        // `egui_dock::show_separator` is the visible resize handle.
+        s.separator.width = 8.0;
         s.separator.extra_interact_width = 5.0;
         // On touch devices, 5 small center dock-widget icons get buried under a
         // finger and make tab-docking nearly impossible. HighlightedAreas with
@@ -660,9 +662,17 @@ pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
         // Any positive extra width also enables egui_dock's wide center touch target.
         s.separator.extra_interact_width = 0.0;
     }
-    s.separator.color_idle = divider();
-    s.separator.color_hovered = accent();
-    s.separator.color_dragged = select();
+    // v11: idle/hover separators stay quiet. On touch there is no hover —
+    // the last touch position kept the accent-orange line lit full-height
+    // (Claymorphism screenshot) — so hover paints as the plain gap and only
+    // an actual drag tints, softly, toward the accent.
+    s.separator.color_idle = if touch_dock { bg() } else { divider() };
+    s.separator.color_hovered = if touch_dock {
+        bg()
+    } else {
+        divider().lerp_to_gamma(accent(), 0.35)
+    };
+    s.separator.color_dragged = accent().gamma_multiply(0.55);
     s.overlay.selection_color = accent().gamma_multiply(0.4);
     // Keep floating dock frames solid while dragging (no fading to 10% opacity
     // or 200ms post-drag linger).
@@ -752,8 +762,8 @@ mod tests {
 
         let touch_dock = dock_style(&style_src);
         assert!(
-            touch_dock.separator.width >= 4.0,
-            "touch dock separator visual width should be >= 4.0, got {}",
+            (touch_dock.separator.width - 8.0).abs() < 1e-3,
+            "touch dock separator gap should be a uniform 8.0, got {}",
             touch_dock.separator.width
         );
         assert!(

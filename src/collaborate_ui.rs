@@ -14,7 +14,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use rustudio_core::time::{Duration, Instant};
 
 use egui::{
-    Align, Align2, Color32, FontId, Id, Layout, Margin, Order, Pos2, Rect, RichText,
+    Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Order, Pos2, Rect, RichText,
     Sense, Stroke, StrokeKind, TextureHandle, Vec2,
 };
 use rustudio_account::cloud::CloudOrigin;
@@ -976,16 +976,22 @@ impl Editor {
         let dark = theme::is_dark();
         let footer_bg = if dark { theme::panel_dark() } else { theme::faint_bg() };
         let screen = ctx.content_rect();
-        let max_size = (screen.size() - Vec2::new(32.0, 48.0)).max(Vec2::new(360.0, 320.0));
+        // v11.3 dialog standard: safe margin every side, below the menu bar.
+        let safe = Rect::from_min_max(
+            Pos2::new(screen.min.x + 14.0, screen.min.y + 52.0),
+            Pos2::new((screen.max.x - 14.0).max(screen.min.x + 274.0), (screen.max.y - 14.0).max(screen.min.y + 254.0)),
+        );
+        let max_size = safe.size().max(Vec2::new(260.0, 200.0));
         let def_size = Vec2::new(640.0, 490.0).min(max_size);
-        let def_pos = screen.center() - def_size * 0.5;
+        let def_pos = safe.center() - def_size * 0.5;
 
         let window_frame = egui::Frame::window(&ctx.global_style())
             .fill(theme::panel())
+            .corner_radius(CornerRadius::same(20))
             .stroke(Stroke::new(1.0, theme::divider()))
             .inner_margin(Margin::ZERO);
 
-        egui::Window::new("Manage Collaborators")
+        egui::Window::new(if rustudio_core::i18n::language_id() != "en" { "Kelola Kolaborator" } else { "Manage Collaborators" })
             .id(Id::new("live_collaborators_window"))
             .collapsible(false)
             .resizable(true)
@@ -993,7 +999,7 @@ impl Editor {
             .default_size(def_size)
             .min_size(Vec2::new(480.0, 360.0).min(max_size))
             .max_size(max_size)
-            .constrain_to(screen)
+            .constrain_to(safe)
             .frame(window_frame)
             .open(&mut open)
             .show(ctx, |ui| {
@@ -1263,7 +1269,7 @@ impl Editor {
                     Vec2::new(content_rect.width(), footer_h),
                 );
                 let _ = ui.allocate_rect(footer_rect, Sense::empty());
-                ui.painter().rect_filled(footer_rect, 0.0, footer_bg);
+                ui.painter().rect_filled(footer_rect, CornerRadius { nw: 0, ne: 0, sw: 20, se: 20 }, footer_bg);
                 ui.painter().hline(
                     footer_rect.x_range(),
                     footer_rect.min.y,
@@ -1294,7 +1300,7 @@ impl Editor {
                         .collaborate
                         .copied_at
                         .is_some_and(|t| t.elapsed() < Duration::from_secs(COPIED_FEEDBACK_SECS));
-                    let label = if copied { "Copied" } else { "Copy Game Link" };
+                    let label = if copied { if rustudio_core::i18n::language_id() != "en" { "Tersalin" } else { "Copied" } } else if rustudio_core::i18n::language_id() != "en" { "Salin Tautan Game" } else { "Copy Game Link" };
                     if link_btn(&mut footer_ui, label).clicked() {
                         copy_link = Some(format!("https://www.roblox.com/games/{pid}"));
                     }
@@ -1319,8 +1325,11 @@ impl Editor {
                     } else {
                         theme::text_dim()
                     };
+                    let id = rustudio_core::i18n::language_id() != "en";
                     let save_label = if self.collaborate.saving {
-                        "Saving…"
+                        if id { "Menyimpan…" } else { "Saving…" }
+                    } else if id {
+                        "Simpan"
                     } else {
                         "Save"
                     };
@@ -1339,7 +1348,7 @@ impl Editor {
                     ui.add_space(6.0);
                     if ui
                         .add(
-                            egui::Button::new(RichText::new("Cancel").size(13.0).color(theme::text()))
+                            egui::Button::new(RichText::new(if rustudio_core::i18n::language_id() != "en" { "Batal" } else { "Cancel" }).size(13.0).color(theme::text()))
                                 .fill(if dark { theme::panel_alt() } else { theme::panel() })
                                 .stroke(Stroke::new(1.0, theme::divider()))
                                 .corner_radius(egui::CornerRadius::same(6))
@@ -1503,7 +1512,7 @@ impl Editor {
             Pos2::new(rect.max.x - right_pad, rect.max.y - 3.0),
         );
         let hint = if enabled {
-            "Add users, groups"
+            if rustudio_core::i18n::language_id() != "en" { "Tambah pengguna, grup" } else { "Add users, groups" }
         } else {
             "Only the experience owner can add collaborators"
         };
