@@ -1070,7 +1070,7 @@ impl Dialog {
     fn body(&mut self, ui: &mut egui::Ui) -> bool {
         self.hits.clear();
         let full = ui.available_rect_before_wrap();
-        let full = if full.height() < 200.0 { Rect::from_min_size(full.min, Vec2::new(full.width(), 560.0)) } else { full };
+        let full = Rect::from_min_size(full.min, Vec2::new(full.width().max(1.0), full.height().max(1.0)));
         ui.allocate_rect(full, Sense::hover());
         let p = ui.painter().clone();
         p.rect_filled(full, 0.0, c::bg());
@@ -1122,7 +1122,7 @@ impl Dialog {
 
         let top = sr.max.y + 6.0;
         let bottom = full.max.y - 44.0;
-        let list_w = (full.width() / 3.0).round();
+        let list_w = (full.width() * 0.30).clamp(148.0, 260.0).min(full.width() * 0.42).round();
         let list = Rect::from_min_max(Pos2::new(full.min.x, top), Pos2::new(full.min.x + list_w, bottom));
         p.rect_filled(list.shrink2(Vec2::new(2.0, 2.0)), 14.0, c::list());
         for (n, &i) in visible.iter().enumerate() {

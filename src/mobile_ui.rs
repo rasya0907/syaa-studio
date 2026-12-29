@@ -1612,9 +1612,9 @@ impl MobileUiState {
     /// cleanly side-by-side without clipping.
     pub fn landscape_drawer_width(&self, screen_w: f32) -> f32 {
         if self.active_or_closing_drawer() == Some(MobileDrawer::Properties) {
-            (screen_w * 0.40).clamp(276.0, 380.0)
+            (screen_w * 0.40).clamp(240.0, 380.0).min(screen_w * 0.55)
         } else {
-            (screen_w * 0.38).clamp(250.0, 360.0)
+            (screen_w * 0.38).clamp(230.0, 360.0).min(screen_w * 0.55)
         }
     }
 
@@ -6286,7 +6286,7 @@ impl Editor {
                     let sheet_h = (full.height() * 0.40).clamp(160.0, 340.0);
                     bottom = (bottom - sheet_h - 4.0).max(top + 120.0);
                 } else {
-                    let sheet_w = (full.width() * 0.42).clamp(260.0, 400.0);
+                    let sheet_w = (full.width() * 0.42).clamp(240.0, 400.0).min((full.width() - 24.0).max(200.0));
                     right = (right - sheet_w - 6.0).max(left + 160.0);
                 }
             }
@@ -6651,7 +6651,7 @@ impl Editor {
                 Pos2::new(screen.max.x - insets[2].max(6.0), bottom_edge),
             )
         } else {
-            let w = (screen.width() * 0.42).clamp(260.0, 400.0);
+            let w = (screen.width() * 0.42).clamp(240.0, 400.0).min((screen.width() - 24.0).max(200.0));
             let right = screen.max.x - insets[2].max(8.0);
             let left = (right - w).max(screen.min.x + insets[0].max(8.0));
             Rect::from_min_max(Pos2::new(left, top_clear), Pos2::new(right, bottom_edge))
@@ -10103,7 +10103,7 @@ impl Editor {
         let Some(wid) = self.mobile_ui.editing_items_widget_id.clone() else {
             return;
         };
-        let modal_w = (screen.width() - insets[0] - insets[2] - 24.0).clamp(280.0, 440.0);
+        let modal_w = (screen.width() - insets[0] - insets[2] - 24.0).clamp(240.0, 440.0).min((screen.width() - 16.0).max(200.0));
         let modal_h = (screen.height() - insets[1] - insets[3] - 48.0).clamp(260.0, 500.0);
         let mut close = false;
         let mut changed = false;

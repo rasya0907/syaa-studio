@@ -199,8 +199,8 @@ impl Editor {
                 let top_pad = (insets[1] + 22.0).max(24.0);
                 let bot_pad = (insets[3] + 22.0).max(24.0);
                 let side_pad = (insets[0].max(insets[2]) + 16.0).max(16.0);
-                let avail_w = (screen.width() - side_pad * 2.0).max(260.0);
-                let card_w = avail_w.min(480.0);
+                let avail_w = (screen.width() - side_pad * 2.0).max(200.0);
+                let card_w = avail_w.min(480.0).min((screen.width() - 16.0).max(200.0));
                 let compact = card_w < 380.0;
                 let pad_x = if compact { 18 } else { 26 };
                 let pad_y = if compact { 18 } else { 24 };

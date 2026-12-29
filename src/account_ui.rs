@@ -77,7 +77,7 @@ impl Editor {
     fn account_popover(&mut self, ctx: &egui::Context) {
         let touch = cfg!(any(target_os = "android", target_os = "ios")) || rustudio_core::rustudio_settings::mobile_ui();
         let screen = ctx.content_rect();
-        let w: f32 = 300.0_f32.min((screen.width() - 16.0).max(220.0));
+        let w: f32 = 300.0_f32.min((screen.width() - 16.0).max(160.0));
         let button = self.ui_rects.get("account").copied();
         let pos = match button {
             Some(r) => egui::pos2(
