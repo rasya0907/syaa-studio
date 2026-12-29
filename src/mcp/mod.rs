@@ -27,6 +27,7 @@
 mod badges;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bridge;
+pub mod account_registry;
 mod bee;
 mod exec;
 mod import;
@@ -356,6 +357,12 @@ pub struct Mcp {
     /// Calls waiting for the person: (job, activity id, asked at).
     pub(crate) confirm: VecDeque<(Job, u64, Instant)>,
     pub panel_open: bool,
+    /// v14 account-registry flow state (claim/reclaim/regenerate in flight).
+    pub account_rx: Option<std::sync::mpsc::Receiver<account_registry::AccountResult>>,
+    pub account_status: Option<String>,
+    pub account_needs_proof: bool,
+    pub account_recovery_once: Option<String>,
+    pub account_attempted_for: u64,
     pub tab: ui::Tab,
     pub output: OutputMirror,
     pub(crate) views: exec::DrawnViews,
@@ -397,6 +404,11 @@ impl Default for Mcp {
             pending: Vec::new(),
             confirm: VecDeque::new(),
             panel_open: false,
+            account_rx: None,
+            account_status: None,
+            account_needs_proof: false,
+            account_recovery_once: None,
+            account_attempted_for: 0,
             tab: ui::Tab::Connect,
             output: OutputMirror::default(),
             views: Default::default(),
@@ -730,6 +742,75 @@ impl Mcp {
     }
 
     /// Retries listening after an error (the panel's button, a port change).
+    /// v14: claim/reclaim the stable per-account endpoint in the background.
+    /// `proof` is the recovery code typed by the person (reinstall flow);
+    /// `None` probes/claims. No Roblox cookie is sent, only the public id.
+    pub fn account_claim(&mut self, user_id: u64, username: String, proof: Option<String>) {
+        if user_id == 0 || self.account_rx.is_some() {
+            return;
+        }
+        self.account_attempted_for = user_id;
+        self.account_status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::spawn(move || {
+            let result = match &proof {
+                Some(code) => account_registry::reclaim(user_id, &username, code),
+                None => account_registry::claim(user_id, &username),
+            };
+            let _ = tx.send(result);
+        });
+    }
+
+    /// v14: rotate the account token via the relay (endpoint stays).
+    pub fn account_regenerate(&mut self) {
+        if self.settings.account_user_id == 0 || self.account_rx.is_some() {
+            return;
+        }
+        let user_id = self.settings.account_user_id;
+        let token = self.settings.token.clone();
+        self.account_status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(account_registry::regenerate(user_id, &token));
+        });
+    }
+
+    /// Apply a finished claim/reclaim/regenerate, if any. Returns true when
+    /// settings changed (caller repaints).
+    pub fn account_poll(&mut self) -> bool {
+        let Some(rx) = &self.account_rx else { return false };
+        let Ok(result) = rx.try_recv() else { return false };
+        self.account_rx = None;
+        match result {
+            account_registry::AccountResult::Adopted { user_id, slug, token, recovery_code, created, .. } => {
+                self.settings.account_user_id = user_id;
+                self.settings.account_slug = slug.clone();
+                self.settings.session_id = format!("u_{slug}");
+                self.settings.token = token;
+                self.settings.require_token = true;
+                self.account_needs_proof = false;
+                if recovery_code.is_some() {
+                    self.account_recovery_once = recovery_code;
+                }
+                self.account_status = Some(if created { "claimed".into() } else { "adopted".into() });
+                self.save_settings();
+                self.retry();
+                true
+            }
+            account_registry::AccountResult::ProofRequired { .. } => {
+                self.account_needs_proof = true;
+                self.account_status = Some("proof_required".into());
+                true
+            }
+            account_registry::AccountResult::Error(e) => {
+                self.account_status = Some(format!("error:{e}"));
+                true
+            }
+        }
+    }
+
     pub fn retry(&mut self) {
         self.error = None;
         self.stop_server();

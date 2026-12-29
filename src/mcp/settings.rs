@@ -263,6 +263,14 @@ pub struct McpSettings {
     /// Soft "sringgg" shimmer when an AI takes control (v13.2).
     #[serde(default = "default_true")]
     pub ai_sfx: bool,
+    /// v14: Roblox account this install's stable MCP endpoint belongs to
+    /// (0 = not claimed yet). The slug itself lives in `session_id` as
+    /// `u_<slug>`; the registry on the relay server is the source of truth,
+    /// so a reinstall + same account reclaims the same address.
+    #[serde(default)]
+    pub account_user_id: u64,
+    #[serde(default)]
+    pub account_slug: String,
 }
 
 fn default_true() -> bool {
@@ -284,6 +292,8 @@ impl Default for McpSettings {
             edge_vfx: true,
             typing_fx: true,
             ai_sfx: true,
+            account_user_id: 0,
+            account_slug: String::new(),
         }
     }
 }

@@ -49,8 +49,14 @@ pub struct Presence {
     island_controls: bool,
     /// Pop-in spring progress 0..1 for the avatar popup (v13.2).
     island_pop: f32,
-    /// Pill width morph state (v13.2).
-    pill_w: f32,
+    /// Siri morph width + spring velocity (v13.3): orb <-> pill.
+    island_w: f32,
+    island_w_vel: f32,
+    island_pop_vel: f32,
+    /// Status text crossfade state (v13.3).
+    island_text: String,
+    island_prev_text: String,
+    island_text_t: f32,
     /// Brands seen recently + when, for the takeover SFX (v13.2).
     sfx_seen: Vec<(String, Instant)>,
     sfx_last: Option<Instant>,
@@ -710,11 +716,14 @@ fn status_for(tool: &str, label: &str, id_lang: bool) -> String {
 }
 
 impl crate::app::Editor {
-    /// AI takeover popup (v13.2 layout per syaa): round profile avatar
-    /// on top (real brand image, glow ring, online dot), status pill
-    /// below it with the AI name + what it is doing. Pops in with a
-    /// spring scale + fade, pill morphs width with its text, fades and
-    /// shrinks away when no AI is present. Tap toggles Ikuti/Stop.
+    /// AI takeover popup, Siri-style (v13.3): a small round orb
+    /// (the AI's profile) springs in with a breathing aurora ring,
+    /// then MORPHS wider into a glass pill — avatar stays round at
+    /// the left inside the pill, name + live status fade/slide in
+    /// once it is wide enough. Status changes crossfade while the
+    /// width springs to the new size; idle shrinks back to the orb;
+    /// gone shrinks + fades. One shape, interpolated every frame,
+    /// critically-damped springs (~450 ms), no size/position jumps.
     fn mcp_presence_island(&mut self, ctx: &egui::Context, dt: f32) {
         let id_lang = rustudio_core::i18n::language_id() != "en";
         let screen = ctx.content_rect();
@@ -740,7 +749,7 @@ impl crate::app::Editor {
         let total = rows.len();
 
         // Takeover SFX: a brand that was absent >20 s and is now active
-        // plays one soft shimmer; global 10 s cooldown, setting-gated.
+        // plays one soft shimmer as the orb appears; 10 s cooldown.
         {
             let p = &mut self.mcp.presence;
             let mut ring = false;
@@ -768,21 +777,32 @@ impl crate::app::Editor {
         }
 
         rows.truncate(4);
+        // Active = pill with status; present-but-idle = orb only.
         let expanded = rows.iter().any(|r| r.5 < 6.0);
         let target_alpha = if total == 0 { 0.0 } else { 1.0 };
-        let k = 1.0 - (-dt * 8.0).exp();
+        // Critically-damped spring step (no overshoot, ~450 ms settle).
+        let spring = |x: &mut f32, v: &mut f32, target: f32, omega: f32| {
+            let accel = omega * omega * (target - *x) - 2.0 * omega * *v;
+            *v += accel * dt;
+            *x += *v * dt;
+        };
         let p = &mut self.mcp.presence;
-        p.island_alpha += (target_alpha - p.island_alpha) * k;
-        // Spring-ish pop: overshoot on the way in, shrink on the way out.
-        p.island_pop += (target_alpha - p.island_pop) * (1.0 - (-dt * 10.0).exp());
-        if p.island_alpha < 0.02 {
+        p.island_alpha += (target_alpha - p.island_alpha) * (1.0 - (-dt * 7.0).exp());
+        spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 13.0);
+        if p.island_alpha < 0.02 && target_alpha == 0.0 {
             p.island_pop = 0.0;
+            p.island_pop_vel = 0.0;
+            p.island_w = 0.0;
+            p.island_w_vel = 0.0;
+            p.island_text.clear();
+            p.island_prev_text.clear();
             return;
         }
-        let (alpha, pop) = (p.island_alpha, p.island_pop.clamp(0.0, 1.0));
-        // ease-out-back for the avatar pop.
-        let back = 1.0 + 2.2 * (pop - 1.0).powi(3) + 1.2 * (pop - 1.0).powi(2);
-        let scale = (0.55 + 0.45 * back).max(0.1);
+        let alpha = p.island_alpha.clamp(0.0, 1.0);
+        // Gentle ease-out-back on the pop spring for the orb scale-in.
+        let pop = p.island_pop.clamp(0.0, 1.05);
+        let back = 1.0 + 1.4 * (pop - 1.0).powi(3) + 0.4 * (pop - 1.0).powi(2);
+        let scale = (0.35 + 0.65 * back).clamp(0.1, 1.05);
         ctx.request_repaint();
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -797,52 +817,10 @@ impl crate::app::Editor {
         };
         let cx = screen.center().x;
         let top = screen.min.y + 104.0;
-        let lead_r = 24.0 * scale;
-        let avatar_cy = top + lead_r;
+        let h = 48.0 * scale;
+        let cy = top + h * 0.5;
 
-        // Avatars row: lead centred and biggest, others beside it.
-        let n = rows.len().max(1);
-        for (i, (brand, mono, col, col2, _status, age)) in rows.iter().enumerate() {
-            let (r, dx) = if i == 0 {
-                (lead_r, 0.0)
-            } else {
-                let side = if i % 2 == 1 { 1.0 } else { -1.0 };
-                let step = ((i + 1) / 2) as f32;
-                (17.0 * scale, side * (lead_r + 6.0 + step * 38.0 * scale - 19.0 * scale))
-            };
-            let centre = Pos2::new(cx + dx, avatar_cy);
-            // Glow ring, breathing in the AI colour.
-            let pulse = 0.55 + 0.45 * (time * 2.4 + i as f32).sin();
-            painter.circle_stroke(centre, r + 2.5 + pulse * 1.8, Stroke::new(2.0, rgba(*col, 0.45 * pulse)));
-            painter.circle_filled(centre, r + 1.5, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
-            if let Some(tex) = avatar_texture(ctx, brand) {
-                painter.image(
-                    tex.id(),
-                    Rect::from_center_size(centre, Vec2::splat(r * 2.0)),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
-                );
-            } else {
-                painter.circle_filled(centre, r, rgba(*col, 1.0));
-                painter.circle_filled(centre + Vec2::new(r * 0.4, -r * 0.4), r * 0.55, rgba(*col2, 0.55));
-                painter.text(
-                    centre,
-                    egui::Align2::CENTER_CENTER,
-                    mono,
-                    FontId::proportional(r * 0.95),
-                    Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
-                );
-            }
-            // Online dot.
-            let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
-            let dot = centre + Vec2::new(r * 0.72, r * 0.72);
-            painter.circle_filled(dot, 5.0 * scale, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
-            painter.circle_filled(dot, 3.8 * scale, rgba([52, 199, 89], dot_a));
-        }
-        let _ = n;
-
-        // Status pill below the avatar(s): name + live status, glass,
-        // width morphing smoothly as the text changes.
+        // Status text + crossfade bookkeeping.
         let (brand, status) = rows
             .first()
             .map(|r| (r.0.clone(), r.4.clone()))
@@ -859,41 +837,120 @@ impl crate::app::Editor {
         if text.is_empty() {
             text = "AI".into();
         }
-        let galley = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
-        let max_w = (screen.width() - 24.0).clamp(160.0, 360.0);
-        let target_w = (galley.size().x + 30.0).clamp(90.0, max_w);
+        let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(12.5), Color32::WHITE);
+        let max_w = (screen.width() - 24.0).clamp(160.0, 380.0);
+        // Orb width = height; pill fits avatar + text + padding.
+        let target_w = if expanded {
+            (galley.size().x + 78.0).clamp(150.0, max_w)
+        } else {
+            h
+        };
         let p = &mut self.mcp.presence;
-        if p.pill_w < 1.0 {
-            p.pill_w = target_w * 0.6;
+        if p.island_text != text {
+            p.island_prev_text = std::mem::replace(&mut p.island_text, text.clone());
+            p.island_text_t = 0.0;
         }
-        p.pill_w += (target_w - p.pill_w) * (1.0 - (-dt * 10.0).exp());
-        let pill_w = p.pill_w;
-        let pill_h = 30.0;
-        let pill_y = avatar_cy + lead_r + 8.0 - (1.0 - pop) * 10.0;
-        let pill = Rect::from_min_size(Pos2::new(cx - pill_w * 0.5, pill_y), Vec2::new(pill_w, pill_h));
-        // Soft shadow + glass body + aurora + stroke.
-        painter.rect_filled(pill.translate(Vec2::new(0.0, 3.0)), CornerRadius::same(15), Color32::from_rgba_unmultiplied(0, 0, 0, (60.0 * alpha) as u8));
+        p.island_text_t = (p.island_text_t + dt / 0.28).min(1.0);
+        if p.island_w < 1.0 {
+            p.island_w = h * 0.6;
+        }
+        spring(&mut p.island_w, &mut p.island_w_vel, target_w, 13.0);
+        let w = p.island_w.clamp(h * 0.6, max_w);
+        let text_t = p.island_text_t;
+        let prev_text = p.island_prev_text.clone();
+        // Text only once the pill is wide enough (Siri reveal).
+        let reveal = ((w - h - 30.0) / 70.0).clamp(0.0, 1.0);
+        let pill = Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(w, h));
+        let radius = CornerRadius::same((h * 0.5) as u8);
+
+        // Glass body: shadow, theme glass, aurora wash, soft stroke.
+        painter.rect_filled(pill.translate(Vec2::new(0.0, 4.0)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (55.0 * alpha) as u8));
         let bg = rustudio_engine::theme::bg();
-        painter.rect_filled(pill, CornerRadius::same(15), Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (228.0 * alpha) as u8));
+        painter.rect_filled(pill, radius, Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (232.0 * alpha) as u8));
         let clip = painter.with_clip_rect(pill);
         for (i, c) in [lead, lead2].into_iter().enumerate() {
-            let fx = 0.5 + 0.38 * (time * 0.35 + i as f32 * 2.1).sin();
-            clip.circle_filled(Pos2::new(pill.min.x + pill.width() * fx, pill.center().y), pill.height() * 0.95, rgba(c, 0.16));
+            let fx = 0.5 + 0.40 * (time * 0.30 + i as f32 * 2.4).sin();
+            clip.circle_filled(Pos2::new(pill.min.x + pill.width() * fx, cy), h * 0.85, rgba(c, 0.15));
         }
-        painter.rect_stroke(pill, CornerRadius::same(15), Stroke::new(1.0, rgba(lead, 0.55)), egui::StrokeKind::Inside);
-        let text_col = rustudio_engine::theme::text();
-        painter.galley(
-            Pos2::new(pill.center().x - galley.size().x * 0.5, pill.center().y - galley.size().y * 0.5),
-            galley,
-            Color32::from_rgba_unmultiplied(text_col.r(), text_col.g(), text_col.b(), (255.0 * alpha) as u8),
-        );
+        // Aurora glow travelling slowly around the rim.
+        let per = 2.0 * (w + h);
+        for (i, c) in [lead, lead2].into_iter().enumerate() {
+            let f = (time * 0.045 + i as f32 * 0.5) % 1.0;
+            let mut d = f * per;
+            let pos = if d < w {
+                Pos2::new(pill.min.x + d, pill.min.y)
+            } else if { d -= w; d < h } {
+                Pos2::new(pill.max.x, pill.min.y + d)
+            } else if { d -= h; d < w } {
+                Pos2::new(pill.max.x - d, pill.max.y)
+            } else {
+                d -= w;
+                Pos2::new(pill.min.x, pill.max.y - d)
+            };
+            painter.circle_filled(pos, 13.0 * scale, rgba(c, 0.20));
+            painter.circle_filled(pos, 6.0 * scale, rgba(c, 0.28));
+        }
+        let pulse = 0.55 + 0.45 * (time * 2.2).sin();
+        painter.rect_stroke(pill, radius, Stroke::new(1.2, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
 
-        // Tap avatar/pill to expand/collapse controls.
+        // Lead avatar: round, left inside the pill (centred as orb).
+        let av_r = 19.0 * scale;
+        let av_c = Pos2::new(pill.min.x + h * 0.5, cy);
+        if let Some((brand0, mono, col, col2, _st, age)) = rows.first() {
+            painter.circle_stroke(av_c, av_r + 2.0 + pulse * 1.4, Stroke::new(1.8, rgba(*col, 0.50 * pulse)));
+            painter.circle_filled(av_c, av_r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            if let Some(tex) = avatar_texture(ctx, brand0) {
+                painter.image(tex.id(), Rect::from_center_size(av_c, Vec2::splat(av_r * 2.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            } else {
+                painter.circle_filled(av_c, av_r, rgba(*col, 1.0));
+                painter.circle_filled(av_c + Vec2::new(av_r * 0.4, -av_r * 0.4), av_r * 0.55, rgba(*col2, 0.55));
+                painter.text(av_c, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(av_r * 0.95), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            }
+            let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
+            let dot = av_c + Vec2::new(av_r * 0.72, av_r * 0.72);
+            painter.circle_filled(dot, 5.0 * scale, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            painter.circle_filled(dot, 3.8 * scale, rgba([52, 199, 89], dot_a));
+        }
+
+        // Status text: crossfade old -> new, slide-in with reveal.
+        if reveal > 0.01 {
+            let text_col = rustudio_engine::theme::text();
+            let tx = pill.min.x + h + 6.0 + (1.0 - reveal) * 8.0;
+            let draw = |txt: &str, a: f32, dy: f32| {
+                if a <= 0.01 || txt.is_empty() {
+                    return;
+                }
+                let g = painter.layout_no_wrap(txt.to_string(), FontId::proportional(12.5), Color32::WHITE);
+                clip.galley(
+                    Pos2::new(tx, cy - g.size().y * 0.5 + dy),
+                    g,
+                    Color32::from_rgba_unmultiplied(text_col.r(), text_col.g(), text_col.b(), (255.0 * alpha * reveal * a) as u8),
+                );
+            };
+            draw(&prev_text, 1.0 - text_t, -4.0 * text_t);
+            draw(&text, text_t, 4.0 * (1.0 - text_t));
+        }
+
+        // Other AIs: small orbs beside the pill, following its morph.
+        for (i, (brand_i, mono, col, col2, _st, _age)) in rows.iter().enumerate().skip(1) {
+            let side = if i % 2 == 1 { 1.0 } else { -1.0 };
+            let step = ((i + 1) / 2) as f32;
+            let r = 15.0 * scale;
+            let centre = Pos2::new(cx + side * (w * 0.5 + 8.0 + r + (step - 1.0) * 38.0 * scale), cy);
+            painter.circle_stroke(centre, r + 2.0, Stroke::new(1.6, rgba(*col, 0.45 * pulse)));
+            painter.circle_filled(centre, r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            if let Some(tex) = avatar_texture(ctx, brand_i) {
+                painter.image(tex.id(), Rect::from_center_size(centre, Vec2::splat(r * 2.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            } else {
+                painter.circle_filled(centre, r, rgba(*col, 1.0));
+                painter.circle_filled(centre + Vec2::new(r * 0.4, -r * 0.4), r * 0.55, rgba(*col2, 0.55));
+                painter.text(centre, egui::Align2::CENTER_CENTER, *mono, FontId::proportional(r * 0.95), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            }
+        }
+
+        // Tap orb/pill to expand/collapse controls.
         let controls = expanded && self.mcp.presence.island_controls;
-        let hit = Rect::from_min_max(
-            Pos2::new(cx - pill_w.max(lead_r * 2.0) * 0.5, top),
-            Pos2::new(cx + pill_w.max(lead_r * 2.0) * 0.5, pill.max.y),
-        );
+        let hit = pill.expand(4.0);
         let tap = egui::Area::new(egui::Id::new("syaa_ai_island_tap"))
             .order(egui::Order::Foreground)
             .fixed_pos(hit.min)

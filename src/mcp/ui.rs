@@ -902,6 +902,122 @@ impl Editor {
         let forced = false;
 
         self.mcp_status_card(ui);
+
+        // v14: stable per-account MCP address stored on the relay server.
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            self.mcp.account_poll();
+            let signed_id = self.game.account.user_id().unwrap_or(0);
+            let username = self.game.account.names().map(|(n, _)| n).unwrap_or_default();
+            let claimed_here = signed_id != 0
+                && self.mcp.settings.account_user_id == signed_id
+                && !self.mcp.settings.account_slug.is_empty();
+            // Auto-claim once per signed-in account per run (first claim is
+            // free; an existing account answers proof-required, nothing leaks).
+            if signed_id != 0 && !claimed_here && self.mcp.account_attempted_for != signed_id
+                && self.mcp.account_rx.is_none() && !self.mcp.account_needs_proof
+            {
+                self.mcp.account_claim(signed_id, username.clone(), None);
+            }
+            section_heading(ui, if id_lang() { "Alamat MCP Tetap per Akun" } else { "Stable MCP Address per Account" });
+            ui.add_space(8.0);
+            if signed_id == 0 {
+                info_banner(ui, if id_lang() {
+                    "Login akun Roblox dulu. Alamat MCP tetapmu tersimpan di server Syaa Hub per akun, jadi hapus + instal ulang aplikasi tidak mengubah alamatnya."
+                } else {
+                    "Sign in to your Roblox account first. Your stable MCP address is stored on the Syaa Hub server per account, so deleting and reinstalling the app keeps the same address."
+                });
+            } else if claimed_here {
+                let url = self.mcp_current_url();
+                setting_row(ui, narrow, if id_lang() { "Alamat tetap" } else { "Stable address" }, |ui| {
+                    mono_pill_box(ui, &url);
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let lbl = if is_recently_copied(ui.ctx(), "account_url") { "Copied!" } else if id_lang() { "Salin Alamat" } else { "Copy Address" };
+                        if secondary_small_btn(ui, lbl, touch_sized).clicked() {
+                            copy_text(ui.ctx(), url.clone());
+                            mark_copied(ui.ctx(), "account_url");
+                        }
+                        let confirm_key = egui::Id::new("mcp_account_regen_confirm");
+                        let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_key)).unwrap_or(false);
+                        let regen_lbl = if confirming {
+                            if id_lang() { "Yakin? Token lama + AI terpasang putus" } else { "Sure? Old token + paired AIs disconnect" }
+                        } else if id_lang() { "Regenerate Token" } else { "Regenerate Token" };
+                        if secondary_small_btn(ui, regen_lbl, touch_sized).clicked() {
+                            if confirming {
+                                ui.ctx().data_mut(|d| d.insert_temp(confirm_key, false));
+                                self.mcp.account_regenerate();
+                            } else {
+                                ui.ctx().data_mut(|d| d.insert_temp(confirm_key, true));
+                            }
+                        }
+                    });
+                    ui.label(RichText::new(if id_lang() {
+                        "Tersimpan di server per akun Roblox kamu. Instal ulang + login akun yang sama = alamat ini lagi (token diperbarui, salin ulang ke AI kamu)."
+                    } else {
+                        "Stored on the server for your Roblox account. Reinstall + sign in with the same account = this address again (the token rotates; copy it into your AI again)."
+                    }).size(11.5).color(brand_dim()));
+                });
+            } else if self.mcp.account_needs_proof {
+                warning_banner(ui, if id_lang() {
+                    "Akun ini sudah punya alamat MCP tetap di server. Masukkan kode pemulihan yang kamu simpan saat pertama kali dibuat untuk mengambilnya kembali. Tanpa kode itu alamat tidak bisa diambil orang lain, termasuk yang tahu username kamu."
+                } else {
+                    "This account already has a stable MCP address on the server. Enter the recovery code you saved when it was first created to reclaim it. Without that code nobody can take it, even knowing your username."
+                });
+                ui.add_space(8.0);
+                let code_id = egui::Id::new("mcp_recovery_input");
+                let mut code = ui.ctx().data(|d| d.get_temp::<String>(code_id)).unwrap_or_default();
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut code)
+                        .hint_text("XXXX-XXXX-XXXX-XXXX-XXXX")
+                        .desired_width(240.0));
+                    if secondary_small_btn(ui, if id_lang() { "Ambil Kembali" } else { "Reclaim" }, touch_sized).clicked()
+                        && !code.trim().is_empty()
+                    {
+                        self.mcp.account_claim(signed_id, username.clone(), Some(code.trim().to_string()));
+                    }
+                });
+                ui.ctx().data_mut(|d| d.insert_temp(code_id, code));
+            } else if self.mcp.account_rx.is_some() {
+                info_banner(ui, if id_lang() { "Menyimpan alamat MCP tetap ke server…" } else { "Saving your stable MCP address to the server…" });
+            } else {
+                if secondary_small_btn(ui, if id_lang() { "Buat Alamat Tetap" } else { "Create Stable Address" }, touch_sized).clicked() {
+                    self.mcp.account_attempted_for = 0;
+                    self.mcp.account_claim(signed_id, username.clone(), None);
+                }
+            }
+            if let Some(code) = self.mcp.account_recovery_once.clone() {
+                ui.add_space(8.0);
+                warning_banner(ui, if id_lang() {
+                    "SIMPAN kode pemulihan ini sekarang. Hanya ditampilkan sekali dan tidak disimpan aplikasi. Kode ini yang mengambil kembali alamat MCP kamu setelah instal ulang."
+                } else {
+                    "SAVE this recovery code now. It is shown only once and is not stored by the app. It is what reclaims your MCP address after a reinstall."
+                });
+                ui.add_space(6.0);
+                mono_pill_box(ui, &code);
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let lbl = if is_recently_copied(ui.ctx(), "recovery_code") { "Copied!" } else if id_lang() { "Salin Kode" } else { "Copy Code" };
+                    if secondary_small_btn(ui, lbl, touch_sized).clicked() {
+                        copy_text(ui.ctx(), code.clone());
+                        mark_copied(ui.ctx(), "recovery_code");
+                    }
+                    if secondary_small_btn(ui, if id_lang() { "Sudah Kusimpan" } else { "I Saved It" }, touch_sized).clicked() {
+                        self.mcp.account_recovery_once = None;
+                    }
+                });
+            }
+            if let Some(status) = self.mcp.account_status.clone() {
+                if let Some(err) = status.strip_prefix("error:") {
+                    ui.add_space(8.0);
+                    warning_banner(ui, &format!("{}: {err}", if id_lang() { "Alamat tetap gagal" } else { "Stable address failed" }));
+                }
+            }
+            ui.add_space(12.0);
+            section_divider(ui);
+            ui.add_space(12.0);
+        }
+
         section_heading(ui, "Server");
         ui.add_space(8.0);
         setting_row(ui, narrow, if id_lang() { "Server MCP" } else { "MCP Server" }, |ui| {
@@ -1022,7 +1138,7 @@ impl Editor {
                         copy_text(ui.ctx(), url.clone());
                         mark_copied(ui.ctx(), "settings_url");
                     }
-                    if secondary_small_btn(ui, "New URL", touch_sized)
+                    if self.mcp.settings.account_slug.is_empty() && secondary_small_btn(ui, "New URL", touch_sized)
                         .on_hover_text("Rotates your session URL; existing clients will need the new URL")
                         .clicked()
                     {
@@ -1073,8 +1189,14 @@ impl Editor {
                     .on_hover_text("Generates a new secret token")
                     .clicked()
                 {
-                    self.mcp.settings.token = super::settings::new_token();
-                    changed = true;
+                    // v14: account tokens rotate on the relay, never locally,
+                    // or the registry hash would reject the app itself.
+                    if self.mcp.settings.account_user_id != 0 && !self.mcp.settings.account_slug.is_empty() {
+                        self.mcp.account_regenerate();
+                    } else {
+                        self.mcp.settings.token = super::settings::new_token();
+                        changed = true;
+                    }
                 }
             });
         });

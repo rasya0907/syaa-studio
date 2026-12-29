@@ -99,7 +99,11 @@ pub fn fallback_mcp_url(session_id: &str) -> String {
         .map(|s| s.trim().trim_end_matches('/').to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_PUBLIC_ORIGIN.to_string());
-    format!("{origin}/__mcp/{session_id}")
+    // v14 account sessions (`u_<slug>`) have the stable /__mcp/u/<slug> form.
+    match session_id.strip_prefix("u_") {
+        Some(slug) => format!("{origin}/__mcp/u/{slug}"),
+        None => format!("{origin}/__mcp/{session_id}"),
+    }
 }
 
 fn configure_stream(stream: &mut MaybeTlsStream<TcpStream>) {
