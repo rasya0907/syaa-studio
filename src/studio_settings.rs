@@ -1512,6 +1512,11 @@ impl Dialog {
         use rustudio_core::rustudio_settings::{self as rs, OptKind, Shown, OPTS};
         let rows: Vec<usize> = (0..OPTS.len()).filter(|&i| self.matches_opt(&OPTS[i])).collect();
         let w = ui.available_width();
+        // Syaa Hub brand header (hidden while searching).
+        if self.search.is_empty() {
+            crate::icons::syaa_hub_banner(ui, w.min(560.0));
+            ui.add_space(6.0);
+        }
         let font = FontId::proportional(FONT);
         let label_w = rows
             .iter()
@@ -2073,10 +2078,40 @@ impl Dialog {
                     .color(c::text()),
             );
             let current = rustudio_core::rustudio_settings::addon_ui_theme();
+            // Every enabled UI theme: 8 Syaa Hub themes + all upstream themes,
+            // each with a color swatch preview (bg / panel / accent).
             ui.horizontal_wrapped(|ui| {
-                for (tid, name, _app) in crate::addons::ui_theme_choices() {
-                    if ui.selectable_label(tid == current, name).clicked() && tid != current {
-                        crate::addons::select_ui_theme(&tid);
+                for sw in crate::addons::ui_theme_swatches() {
+                    let selected = sw.id == current;
+                    let frame = egui::Frame::new()
+                        .fill(sw.bg)
+                        .stroke(egui::Stroke::new(
+                            if selected { 2.0 } else { 1.0 },
+                            if selected { sw.accent } else { sw.panel },
+                        ))
+                        .corner_radius(6)
+                        .inner_margin(egui::Margin::symmetric(8, 6));
+                    let resp = frame
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
+                                for dot in [sw.panel, sw.accent, sw.text] {
+                                    let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(r.center(), 5.0, dot);
+                                }
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(format!("{} ({})", sw.name, sw.appearance.label()))
+                                        .size(DESC_FONT)
+                                        .strong()
+                                        .color(sw.text),
+                                );
+                            });
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+                    if resp.clicked() && !selected {
+                        crate::addons::select_ui_theme(&sw.id);
                         ui.ctx().request_repaint();
                     }
                 }

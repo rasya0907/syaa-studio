@@ -27,6 +27,37 @@ pub fn paint_menu_logo(p: &Painter, badge: Rect) {
     });
 }
 
+/// Syaa Hub wordmark banner (960x447), shown as the Settings brand header.
+const SYAA_HUB_BANNER_PNG: &[u8] = include_bytes!("../assets/icons/syaa-hub-banner.png");
+
+/// Paints the Syaa Hub banner filling `width`, keeping its aspect ratio.
+pub fn syaa_hub_banner(ui: &mut egui::Ui, width: f32) {
+    let height = width * 447.0 / 960.0;
+    let (r, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let id = egui::Id::new("syaa-hub-banner");
+    let texture = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let image = image::load_from_memory(SYAA_HUB_BANNER_PNG)
+                .expect("embedded Syaa Hub banner")
+                .to_rgba8();
+            let color = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                &image.into_raw(),
+            );
+            let texture = ui.ctx().load_texture("syaa-hub-banner", color, egui::TextureOptions::LINEAR);
+            ui.ctx().data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    ui.painter().image(
+        texture.id(),
+        r,
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
+}
+
 pub fn paint_logo(p: &Painter, r: Rect) {
     paint_logo_texture(p, r, "rustudio-app-icon", egui::Color32::WHITE, || logo_rgba(64));
 }
