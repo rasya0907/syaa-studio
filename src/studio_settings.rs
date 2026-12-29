@@ -1464,7 +1464,7 @@ impl Dialog {
                 }
                 let width = vr.width().clamp(140.0, 320.0);
                 let mut picked = None;
-                egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::Position(vr.left_bottom()), ui.layer_id())
+                egui::Popup::new(id, ui.ctx().clone(), popup_anchor(ui, vr, width), ui.layer_id())
                     .kind(egui::PopupKind::Menu)
                     .open_memory(None)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -1926,7 +1926,7 @@ impl Dialog {
                     rustudio_engine::ti::paint(&p, arrow.shrink(3.0), "caret-down-filled", if disabled { c::text_dim() } else { tc });
                     let width = vr.width().clamp(140.0, 320.0);
                     let mut picked = None;
-                    egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::Position(vr.left_bottom()), ui.layer_id())
+                    egui::Popup::new(id, ui.ctx().clone(), popup_anchor(ui, vr, width), ui.layer_id())
                         .kind(egui::PopupKind::Menu)
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -1965,7 +1965,7 @@ impl Dialog {
                     }
                     let width = vr.width().clamp(140.0, 320.0);
                     let mut picked = None;
-                    egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::Position(vr.left_bottom()), ui.layer_id())
+                    egui::Popup::new(id, ui.ctx().clone(), popup_anchor(ui, vr, width), ui.layer_id())
                         .kind(egui::PopupKind::Menu)
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -2001,6 +2001,13 @@ impl Dialog {
                             crate::android_bridge::set_orientation(rs::rotation_lock_mode());
                             rs::flush();
                         }
+                        if o.key == "ui_mode" {
+                            // Mode tampilan: Mobile vs Studio PC (upstream
+                            // desktop layout). Persisted by set_mobile_ui;
+                            // scene/camera/script state untouched.
+                            rustudio_core::rustudio_settings::set_mobile_ui(items[n].0 == "mobile");
+                            ui.ctx().request_repaint();
+                        }
                         if o.key == "ui_language" {
                             rs::flush();
                             ui.ctx().request_repaint();
@@ -2034,7 +2041,7 @@ impl Dialog {
                     }
                     let width = vr.width().clamp(160.0, 320.0);
                     let mut picked: Option<String> = None;
-                    egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::Position(vr.left_bottom()), ui.layer_id())
+                    egui::Popup::new(id, ui.ctx().clone(), popup_anchor(ui, vr, width), ui.layer_id())
                         .kind(egui::PopupKind::Menu)
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -2107,7 +2114,7 @@ impl Dialog {
                     }
                     let width = vr.width().clamp(160.0, 320.0);
                     let mut picked: Option<String> = None;
-                    egui::Popup::new(id, ui.ctx().clone(), egui::PopupAnchor::Position(vr.left_bottom()), ui.layer_id())
+                    egui::Popup::new(id, ui.ctx().clone(), popup_anchor(ui, vr, width), ui.layer_id())
                         .kind(egui::PopupKind::Menu)
                         .open_memory(None)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -2214,69 +2221,87 @@ impl Dialog {
             let current = rustudio_core::rustudio_settings::addon_ui_theme();
             // Every enabled UI theme: 8 Syaa Hub themes + all upstream themes,
             // each with a color swatch preview (bg / panel / accent).
-            ui.horizontal_wrapped(|ui| {
-                for sw in crate::addons::ui_theme_swatches() {
-                    let selected = sw.id == current;
-                    let frame = egui::Frame::new()
-                        .fill(sw.bg)
-                        .stroke(egui::Stroke::new(
-                            if selected { 2.0 } else { 1.0 },
-                            if selected { sw.accent } else { sw.panel },
-                        ))
-                        .corner_radius(12)
-                        .inner_margin(egui::Margin::symmetric(12, 11));
-                    let press_id = ui.id().with(("theme_swatch", &sw.id));
-                    let resp = frame
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
-                                for dot in [sw.panel, sw.accent, sw.text] {
-                                    let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(r.center(), 6.0, dot);
-                                    ui.painter().circle_stroke(
-                                        r.center(),
-                                        6.0,
-                                        egui::Stroke::new(0.75, sw.text.gamma_multiply(0.35)),
-                                    );
-                                }
-                                ui.add_space(6.0);
-                                ui.label(
-                                    egui::RichText::new(format!("{} ({})", sw.name, sw.appearance.label()))
-                                        .size(DESC_FONT)
-                                        .strong()
-                                        .color(sw.text),
-                                );
-                            });
-                        })
-                        .response
-                        .interact(egui::Sense::click());
-                    // Smooth tap feedback ring (180ms), repaint only while animating.
-                    let t = ui.ctx().animate_bool_with_time(
-                        press_id,
-                        resp.is_pointer_button_down_on() || selected,
-                        0.18,
-                    );
-                    if t > 0.01 {
-                        ui.painter().rect_stroke(
-                            resp.rect.expand(1.5 * t),
-                            14,
-                            egui::Stroke::new(1.5, sw.accent.gamma_multiply(0.35 + 0.65 * t)),
-                            egui::StrokeKind::Outside,
+            // v10 (design system Sume): explicit responsive grid of mini
+            // theme cards (~120x72, padding 16 card). horizontal_wrapped
+            // inside the scroll area wrapped past the visible width, so the
+            // 3rd chip was cut off at the dialog edge with no scroll cue.
+            // Now columns are computed from the real available width and
+            // every theme is reachable by the dialog's vertical scroll.
+            let avail = ui.available_width();
+            let cols = (((avail + 8.0) / 128.0).floor() as usize).clamp(2, 5);
+            let chip_w = ((avail - 8.0 * (cols as f32 - 1.0)) / cols as f32).floor();
+            let swatches = crate::addons::ui_theme_swatches();
+            for row in swatches.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+                    for sw in row {
+                        let selected = sw.id == current;
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(chip_w, 72.0), Sense::click());
+                        let p = ui.painter();
+                        p.rect_filled(rect, 12.0, sw.bg);
+                        // Mini preview strip, inset so its corners stay
+                        // inside the card radius.
+                        let prev = Rect::from_min_max(
+                            rect.min + Vec2::new(8.0, 8.0),
+                            Pos2::new(rect.max.x - 8.0, rect.min.y + 34.0),
                         );
-                    }
-                    // Ignore taps that were really scroll drags.
-                    let dragged = ui.input(|i| {
-                        match (i.pointer.press_origin(), i.pointer.interact_pos()) {
-                            (Some(a), Some(b)) => a.distance(b) > 14.0,
-                            _ => false,
+                        p.rect_filled(prev, 8.0, sw.panel);
+                        let pill = Rect::from_min_size(
+                            prev.min + Vec2::new(8.0, 6.0),
+                            Vec2::new((prev.width() * 0.36).min(40.0), 6.0),
+                        );
+                        p.rect_filled(pill, 3.0, sw.accent);
+                        for (i, dot) in [sw.panel, sw.accent, sw.text].iter().enumerate() {
+                            let c = Pos2::new(prev.min.x + 14.0 + i as f32 * 16.0, prev.max.y - 8.0);
+                            p.circle_filled(c, 5.0, *dot);
+                            p.circle_stroke(c, 5.0, egui::Stroke::new(0.75, sw.text.gamma_multiply(0.35)));
                         }
-                    });
-                    if resp.clicked() && !selected && !dragged {
-                        crate::addons::select_ui_theme(&sw.id);
-                        ui.ctx().request_repaint();
+                        let name_rect = Rect::from_min_max(
+                            Pos2::new(rect.min.x + 10.0, rect.max.y - 30.0),
+                            Pos2::new(rect.max.x - if selected { 30.0 } else { 8.0 }, rect.max.y - 6.0),
+                        );
+                        paint_elided_text(
+                            ui,
+                            p,
+                            name_rect,
+                            &format!("{} ({})", sw.name, sw.appearance.label()),
+                            &FontId::proportional(DESC_FONT),
+                            sw.text,
+                        );
+                        p.rect_stroke(
+                            rect,
+                            12.0,
+                            egui::Stroke::new(
+                                if selected { 2.0 } else { 1.0 },
+                                if selected { c::accent() } else { sw.panel },
+                            ),
+                            egui::StrokeKind::Inside,
+                        );
+                        if selected {
+                            let badge = Pos2::new(rect.max.x - 16.0, rect.max.y - 17.0);
+                            p.circle_filled(badge, 9.0, c::accent());
+                            rustudio_engine::ti::paint(
+                                p,
+                                Rect::from_center_size(badge, Vec2::splat(12.0)),
+                                "check",
+                                egui::Color32::WHITE,
+                            );
+                        }
+                        // Ignore taps that were really scroll drags.
+                        let dragged = ui.input(|i| {
+                            match (i.pointer.press_origin(), i.pointer.interact_pos()) {
+                                (Some(a), Some(b)) => a.distance(b) > 14.0,
+                                _ => false,
+                            }
+                        });
+                        if resp.clicked() && !selected && !dragged {
+                            crate::addons::select_ui_theme(&sw.id);
+                            ui.ctx().request_repaint();
+                        }
                     }
-                }
-            });
+                });
+                ui.add_space(2.0);
+            }
             ui.horizontal(|ui| {
                 if ui.small_button(rustudio_core::i18n::tr("customize_theme")).clicked() {
                     self.open_theme_customizer_requested = true;
@@ -2490,23 +2515,20 @@ fn paint_setting_label(
 /// rounding) with no blur pass. Call at the top of a `Popup::show` closure;
 /// the open timestamp resets whenever the popup is closed, so every open
 /// animates and input is never blocked.
-fn popup_fade(ui: &mut egui::Ui, id: egui::Id) {
-    let now = ui.input(|i| i.time);
-    let key = id.with("syaa_popup_opened_at");
-    let opened = ui.ctx().data(|d| d.get_temp::<f64>(key));
-    let opened = match opened {
-        Some(t) if now - t < 1.0 => t,
-        _ => {
-            ui.ctx().data_mut(|d| d.insert_temp(key, now));
-            now
-        }
-    };
-    let t = ((now - opened) / 0.18).clamp(0.0, 1.0) as f32;
-    let ease = 1.0 - (1.0 - t).powi(3);
-    if t < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    ui.multiply_opacity(ease);
+/// v10: dropdown anchor clamped inside the screen (value columns sit at the
+/// dialog's right edge, so an unclamped popup overflowed off-frame right).
+fn popup_anchor(ui: &egui::Ui, vr: Rect, width: f32) -> egui::PopupAnchor {
+    let screen = ui.ctx().content_rect();
+    let x = vr.left().min(screen.max.x - width - 12.0).max(screen.min.x + 12.0);
+    egui::PopupAnchor::Position(Pos2::new(x, vr.bottom()))
+}
+
+fn popup_fade(_ui: &mut egui::Ui, _id: egui::Id) {
+    // v10: NO opacity fade. The old recipe reset its open timestamp whenever
+    // it was older than 1s, so a dialog left open blinked back to opacity 0
+    // every second (kedip-kedip) and translucent content ghosted over the
+    // page behind while scrolling. Content now paints opaque immediately;
+    // no-blink beats a fancy entrance.
 }
 
 fn paint_elided_text(

@@ -1821,33 +1821,21 @@ fn brand_border() -> Stroke {
 /// and the orbit-ring motif from the Syaa Studio mark. Static paint only,
 /// no per-frame blur, so it stays cheap on phones.
 pub(super) fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, pressed: bool) {
+    // v10: clean solid surface only. The old sheen bands + orbit rings were
+    // clipped by a RECTANGULAR clip rect (egui has no rounded clip), so
+    // translucent square corners showed at pill ends. No decoration that
+    // can poke outside the rounded shape.
     let cr = CornerRadius::same(radius);
     let deep = theme::accent().gamma_multiply(if pressed { 0.5 } else { 0.62 });
     p.rect_filled(r, cr, deep);
-    let clip = p.with_clip_rect(r.shrink(2.0));
-    let sheen = Rect::from_min_max(
-        Pos2::new(r.min.x - r.height() * 0.6, r.min.y),
-        Pos2::new(r.min.x + r.width() * 0.55, r.min.y + r.height() * 0.62),
+    // Subtle top light fully inside the shape (inset rounded rect).
+    let hi = Rect::from_min_max(
+        Pos2::new(r.min.x + radius as f32 * 0.7, r.min.y + 1.5),
+        Pos2::new(r.max.x - radius as f32 * 0.7, r.min.y + (r.height() * 0.42).max(3.0)),
     );
-    clip.rect_filled(sheen, CornerRadius::same(radius), Color32::from_white_alpha(26));
-    let sheen2 = Rect::from_min_max(
-        Pos2::new(r.min.x + r.width() * 0.35, r.min.y),
-        Pos2::new(r.max.x, r.min.y + r.height() * 0.34),
-    );
-    clip.rect_filled(sheen2, CornerRadius::same(radius), Color32::from_white_alpha(14));
-    let orbit_c = Pos2::new(r.max.x - r.height() * 0.42, r.center().y);
-    for (rad, alpha) in [(0.30_f32, 60_u8), (0.44, 36)] {
-        clip.circle_stroke(
-            orbit_c,
-            r.height() * rad,
-            Stroke::new(1.4, Color32::from_white_alpha(alpha)),
-        );
+    if hi.width() > 8.0 {
+        p.rect_filled(hi, CornerRadius::same((radius / 2).max(3)), Color32::from_white_alpha(18));
     }
-    clip.circle_filled(
-        Pos2::new(orbit_c.x + r.height() * 0.52, orbit_c.y - r.height() * 0.18),
-        2.6,
-        Color32::from_white_alpha(200),
-    );
     p.rect_stroke(
         r,
         cr,

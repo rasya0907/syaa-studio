@@ -58,6 +58,8 @@ const STRINGS: &[(&str, [&str; 7])] = &[
     ("search_hint", ["Cari template, place, file…", "Search templates, places, files…", "テンプレート・プレイス・ファイルを検索…", "Cari templat, place, fail…", "Buscar plantillas, lugares, archivos…", "搜索模板、场景、文件…", "템플릿, 플레이스, 파일 검색…"]),
     ("sign_in", ["Masuk", "Sign in", "サインイン", "Log masuk", "Iniciar sesión", "登录", "로그인"]),
     ("no_recent", ["Belum ada place terbaru", "No recent places yet", "最近のプレイスはまだありません", "Tiada place terkini lagi", "Aún no hay lugares recientes", "暂无最近场景", "최근 플레이스가 없습니다"]),
+    ("no_recent_sub", ["Place yang kamu buka dari Roblox muncul di sini, tinggal tap buat buka lagi.", "Places you open from Roblox will appear here for one-tap access.", "Robloxで開いたプレイスがここに表示されます。", "Place yang dibuka dari Roblox akan muncul di sini.", "Los lugares que abras de Roblox aparecerán aquí.", "从 Roblox 打开的场景会出现在这里。", "Roblox에서 연 플레이스가 여기에 표시됩니다."]),
+    ("scroll_more", ["Geser ke bawah buat lihat tema lainnya", "Scroll down for more themes", "下にスクロールで他のテーマ", "Tatal ke bawah untuk tema lain", "Desliza para ver más temas", "向下滚动查看更多主题", "아래로 스크롤해 테마 더 보기"]),
     ("browse_templates", ["Lihat Template", "Browse Templates", "テンプレートを見る", "Lihat Templat", "Ver plantillas", "浏览模板", "템플릿 보기"]),
     ("choose_theme", ["Pilih tema — tap langsung ganti & tersimpan:", "Pick a theme — tap to apply & save:", "テーマを選ぶ — タップですぐ適用・保存:", "Pilih tema — ketik untuk guna & simpan:", "Elige un tema — toca para aplicar y guardar:", "选择主题 — 点按立即应用并保存:", "테마 선택 — 탭하면 바로 적용·저장:"]),
     ("customize_theme", ["Sesuaikan Tema…", "Customize Theme…", "テーマをカスタマイズ…", "Sesuaikan Tema…", "Personalizar tema…", "自定义主题…", "테마 사용자 지정…"]),

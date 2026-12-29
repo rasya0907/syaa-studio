@@ -253,6 +253,11 @@ pub fn show_with_suite(
     );
     egui::Window::new("Plugin Management")
         .id(egui::Id::new("manage_plugins"))
+        .frame(
+            egui::Frame::window(&ctx.global_style())
+                .corner_radius(egui::CornerRadius::same(16))
+                .inner_margin(egui::Margin::same(12)),
+        )
         .open(&mut open)
         .default_pos(def_pos)
         .default_size([win_w, win_h])

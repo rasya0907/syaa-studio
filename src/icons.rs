@@ -80,21 +80,80 @@ pub fn paint_syaa_hub_banner(p: &Painter, r: Rect) {
 }
 
 pub fn paint_logo(p: &Painter, r: Rect) {
-    // Rounded navy tile behind the artwork: every logo in the app sits in a
-    // curved container (radius ~28% of size), never a sharp-cornered square.
+    // v10: the artwork itself is clipped to the rounded tile shape via a
+    // triangulated rounded-rect mesh with UVs. Before, the square texture
+    // was painted inside the rounded tile with only a rectangular clip, so
+    // sharp black corners poked out of the curve on every surface.
     let radius = (r.width().min(r.height()) * 0.28).clamp(4.0, 24.0);
     p.rect_filled(r, radius, egui::Color32::BLACK);
+    paint_logo_rounded(p, r, radius);
     p.rect_stroke(
         r,
         radius,
         egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(120, 160, 255, 90)),
         egui::StrokeKind::Inside,
     );
-    let inner = r.shrink((r.width().min(r.height()) * 0.06).max(1.0));
-    let clip = p.with_clip_rect(inner);
-    paint_logo_texture(&clip, inner, "syaa-studio-app-icon", egui::Color32::WHITE, || logo_rgba(256));
 }
 
+/// Paints the logo texture clipped to a rounded rect (fan triangulation of
+/// the rounded perimeter, UV = position inside `r`).
+fn paint_logo_rounded(p: &Painter, r: Rect, radius: f32) {
+    let id = egui::Id::new("syaa-studio-app-icon");
+    let texture = p
+        .ctx()
+        .data_mut(|data| data.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let rgba = logo_rgba(256);
+            let side = ((rgba.len() / 4) as f64).sqrt() as usize;
+            let image = egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba);
+            let texture = p.ctx().load_texture(
+                "syaa-studio-app-icon",
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            p.ctx().data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    let rad = radius.min(r.width() * 0.5).min(r.height() * 0.5);
+    let corners = [
+        (egui::pos2(r.max.x - rad, r.min.y + rad), -90.0f32),
+        (egui::pos2(r.max.x - rad, r.max.y - rad), 0.0),
+        (egui::pos2(r.min.x + rad, r.max.y - rad), 90.0),
+        (egui::pos2(r.min.x + rad, r.min.y + rad), 180.0),
+    ];
+    let mut mesh = egui::epaint::Mesh::with_texture(texture.id());
+    let uv = |pos: egui::Pos2| {
+        egui::pos2(
+            ((pos.x - r.min.x) / r.width().max(1.0)).clamp(0.0, 1.0),
+            ((pos.y - r.min.y) / r.height().max(1.0)).clamp(0.0, 1.0),
+        )
+    };
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: r.center(),
+        uv: uv(r.center()),
+        color: egui::Color32::WHITE,
+    });
+    let steps = 6;
+    for (center, start) in corners {
+        for i in 0..=steps {
+            let a = (start + 90.0 * i as f32 / steps as f32).to_radians();
+            let pos = egui::pos2(center.x + rad * a.cos(), center.y + rad * a.sin());
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: uv(pos),
+                color: egui::Color32::WHITE,
+            });
+        }
+    }
+    let n = mesh.vertices.len() as u32;
+    for i in 1..n {
+        let next = if i + 1 < n { i + 1 } else { 1 };
+        mesh.indices.extend_from_slice(&[0, i, next]);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+#[allow(dead_code)]
 fn paint_logo_texture(p: &Painter, r: Rect, name: &'static str, tint: egui::Color32, rgba: impl FnOnce() -> Vec<u8>) {
     let id = egui::Id::new(name);
     let texture = p

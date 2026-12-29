@@ -338,6 +338,14 @@ pub const OPTS: &[Opt] = &[
         env: "RUSTUDIO_UI_LANGUAGE",
         kind: OptKind::Choice(crate::i18n::LANGUAGES),
     },
+    Opt {
+        key: "ui_mode",
+        cat: "Appearance",
+        label: "Mode tampilan (Display mode)",
+        desc: "Mobile: kontrol sentuh, drawer dan dock ringkas buat HP. Studio PC: layout Roblox Studio desktop original (ribbon atas, Explorer + Properties permanen, Output bawah). Berlaku langsung, scene/kamera/script tidak kereset.",
+        env: "RUSTUDIO_UI_MODE",
+        kind: OptKind::Choice(&[("mobile", "Mobile (sentuh)"), ("desktop", "Studio PC (original)")]),
+    },
     Opt { key: "quality", cat: "Performance", label: "Graphics quality", desc: "Automatic adjusts the viewport quality level using recent frame times. Manual uses the settings below.", env: "RUSTUDIO_PERF_QUALITY", kind: OptKind::Choice(&[("manual", "Manual"), ("automatic", "Automatic")]) },
     Opt { key: "resolution", cat: "Performance", label: "3D resolution", desc: "Scales the 3D scene while keeping editor text sharp. The biggest saving on a weak graphics chip: 50% draws a quarter of the pixels.", env: "RUSTUDIO_PERF_RESOLUTION", kind: OptKind::Choice(&[("100", "100%"), ("75", "75%"), ("50", "50%"), ("33", "33%"), ("25", "25%")]) },
     Opt { key: "detail", cat: "Performance", label: "Shading detail", desc: "Medium drops sky reflections and extra lighting work; Low also drops material maps, the light grid, local lights and multisample anti-aliasing (as Studio's lower quality levels do), keeping sun, shadow and ambient. The biggest saving on a weak graphics chip.", env: "RUSTUDIO_PERF_DETAIL", kind: OptKind::Choice(&[("high", "High"), ("medium", "Medium"), ("low", "Low")]) },
@@ -1784,6 +1792,7 @@ pub fn shown(o: &Opt) -> Shown {
         "hide_ai_features" => Shown::Bool(hide_ai_features()),
         "rotation_lock" => Shown::Choice(performance_choice("rotation_lock")),
         "ui_language" => Shown::Choice(performance_choice("ui_language")),
+        "ui_mode" => Shown::Choice(if mobile_ui() { 0 } else { 1 }),
         #[cfg(target_os = "android")]
         "keep_mouse_in_app" => Shown::Bool(keep_mouse_in_app()),
         "virtual_mouse" => Shown::Bool(virtual_mouse_enabled()),

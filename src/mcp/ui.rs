@@ -48,41 +48,15 @@ fn id_lang() -> bool {
 /// 180 ms ease-out entrance fade for the panel (same recipe as the Settings
 /// popup_fade): resets when the panel closes, never blocks input, repaints
 /// only while animating.
-fn panel_fade(ctx: &egui::Context) -> f32 {
-    let now = ctx.input(|i| i.time);
-    let key = egui::Id::new("mcp_panel_opened_at");
-    let opened = match ctx.data(|d| d.get_temp::<f64>(key)) {
-        Some(t) if now - t < 1.0 => t,
-        _ => {
-            ctx.data_mut(|d| d.insert_temp(key, now));
-            now
-        }
-    };
-    let t = ((now - opened) / 0.18).clamp(0.0, 1.0) as f32;
-    if t < 1.0 {
-        ctx.request_repaint();
-    }
-    1.0 - (1.0 - t).powi(3)
+fn panel_fade(_ctx: &egui::Context) -> f32 {
+    // v10: opaque immediately (old fade reset every 1s -> blink + ghost).
+    1.0
 }
 
 /// 160 ms fade whenever the active tab changes.
-fn tab_fade(ctx: &egui::Context, tab: Tab) -> f32 {
-    let now = ctx.input(|i| i.time);
-    let key = egui::Id::new("mcp_tab_changed_at");
-    let (prev, at) = ctx
-        .data(|d| d.get_temp::<(Tab, f64)>(key))
-        .unwrap_or((tab, now - 1.0));
-    let at = if prev != tab {
-        ctx.data_mut(|d| d.insert_temp(key, (tab, now)));
-        now
-    } else {
-        at
-    };
-    let t = ((now - at) / 0.16).clamp(0.0, 1.0) as f32;
-    if t < 1.0 {
-        ctx.request_repaint();
-    }
-    1.0 - (1.0 - t).powi(3)
+fn tab_fade(_ctx: &egui::Context, _tab: Tab) -> f32 {
+    // v10: opaque immediately; translucent tab content ghosted on switch.
+    1.0
 }
 
 /// Temp-data key (`Vec<egui::Rect>`) storing non-scrollable MCP dialog chrome
@@ -1719,11 +1693,35 @@ fn mono_pill_box(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(BRAND_CREAM)).wrap());
+            ui.add(egui::Label::new(RichText::new(&display).monospace().size(12.0).color(BRAND_CREAM)).wrap());
         });
 }
 
+/// v10: bearer tokens are masked in the DISPLAYED snippet (a screenshot or
+/// screen recording must never leak the token); Copy still copies the real
+/// text. Auth itself is unchanged.
+fn mask_bearer(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("Bearer ") {
+        out.push_str(&rest[..i + 7]);
+        let tail = &rest[i + 7..];
+        let end = tail.find(|c: char| c == '"' || c == '\'' || c.is_whitespace()).unwrap_or(tail.len());
+        let tok = &tail[..end];
+        if tok.len() > 6 {
+            out.push_str(&tok[..6]);
+            out.push_str("••••••••••••");
+        } else {
+            out.push_str(tok);
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_sized: bool) {
+    let display = mask_bearer(text);
     card_frame(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).size(13.0).strong().color(Color32::WHITE));
@@ -1756,7 +1754,7 @@ fn snippet_card(ui: &mut egui::Ui, title: &str, text: &str, rows: usize, touch_s
                         });
                 });
         } else {
-            let mut t = text.to_string();
+            let mut t = display.clone();
             ui.add(
                 egui::TextEdit::multiline(&mut t)
                     .font(egui::TextStyle::Monospace)

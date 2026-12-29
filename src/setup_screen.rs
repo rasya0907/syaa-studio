@@ -214,7 +214,7 @@ impl Editor {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.multiply_opacity(intro_ease);
+                        // v10: opaque (opacity fade ghosted content over the backdrop).
                         ui.add_space(top_pad + extra_top + intro_y_shift);
                         ui.horizontal(|ui| {
                             let margin = ((ui.available_width() - card_w) * 0.5).max(side_pad);
@@ -289,7 +289,7 @@ impl Editor {
                                             ),
                                             |ui| {
                                                 ui.set_clip_rect(clip.intersect(ui.clip_rect()));
-                                                ui.multiply_opacity(step_opacity);
+                                                let _ = step_opacity; // v10: slide only, no translucent ghosting
                                                 ui.set_width(inner_w);
                                                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
 
@@ -406,6 +406,11 @@ impl Editor {
         let gap = 10.0;
         let tile_w = ((inner_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
         let tile_h = 76.0;
+        ui.label(
+            RichText::new(rustudio_core::i18n::tr("scroll_more"))
+                .size(11.0)
+                .color(theme::text_dim()),
+        );
         for row in swatches.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
@@ -445,8 +450,8 @@ impl Editor {
                 ui,
                 layout_w,
                 layout_h,
-                "Mobile Touch",
-                "Thumb drawers & floating tools",
+                if rustudio_core::i18n::language_id() == "id" { "Mobile (sentuh)" } else { "Mobile Touch" },
+                if rustudio_core::i18n::language_id() == "id" { "Drawer jempol & tool melayang" } else { "Thumb drawers & floating tools" },
                 default_mobile,
                 true,
                 is_mobile_ui,
@@ -458,8 +463,8 @@ impl Editor {
                 ui,
                 layout_w,
                 layout_h,
-                "Desktop Studio",
-                "Full ribbon & docked panels",
+                if rustudio_core::i18n::language_id() == "id" { "Studio PC (original)" } else { "Desktop Studio" },
+                if rustudio_core::i18n::language_id() == "id" { "Ribbon penuh & panel permanen" } else { "Full ribbon & docked panels" },
                 !default_mobile,
                 false,
                 !is_mobile_ui,
@@ -803,16 +808,16 @@ fn theme_swatch_card(
         rect.min + Vec2::new(6.0, 6.0),
         Pos2::new(rect.max.x - 6.0, rect.min.y + 46.0),
     );
-    p.rect_filled(prev, 6.0, sw.bg);
+    p.rect_filled(prev, 10.0, sw.bg);
     // Mini top bar
     let top = Rect::from_min_max(prev.min, Pos2::new(prev.max.x, prev.min.y + 9.0));
-    p.rect_filled(top, CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, sw.panel);
+    p.rect_filled(top, CornerRadius { nw: 10, ne: 10, sw: 0, se: 0 }, sw.panel);
     // Mini sidebar
     let side = Rect::from_min_max(
         Pos2::new(prev.min.x, top.max.y),
         Pos2::new(prev.min.x + prev.width() * 0.28, prev.max.y),
     );
-    p.rect_filled(side, CornerRadius { nw: 0, ne: 0, sw: 6, se: 0 }, sw.panel.gamma_multiply(0.88));
+    p.rect_filled(side, CornerRadius { nw: 0, ne: 0, sw: 10, se: 0 }, sw.panel.gamma_multiply(0.88));
     // Mini accent pill + two content bars
     let pill = Rect::from_min_size(
         Pos2::new(side.max.x + 7.0, top.max.y + 7.0),
@@ -829,7 +834,7 @@ fn theme_swatch_card(
         Vec2::new((prev.width() * 0.30).min(34.0), 3.5),
     );
     p.rect_filled(line2, 2.0, sw.text.gamma_multiply(0.32));
-    p.rect_stroke(prev, 6.0, Stroke::new(0.75, theme::divider()), egui::StrokeKind::Inside);
+    p.rect_stroke(prev, 10.0, Stroke::new(0.75, theme::divider()), egui::StrokeKind::Inside);
 
     // Label + animated checkmark badge
     p.text(
