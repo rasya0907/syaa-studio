@@ -23,6 +23,20 @@ for size in 48 64 128 256; do
         base64 -d "$icon.b64" > "$icon"
     fi
 done
+# Syaa Hub banner embedded by src/icons.rs, same .b64 pattern.
+banner="$ROOT/assets/icons/syaa-hub-banner.png"
+if [ ! -f "$banner" ] && [ -f "$banner.b64" ]; then
+    base64 -d "$banner.b64" > "$banner"
+fi
+# Adaptive-icon foreground/monochrome layers, same .b64 pattern.
+for layer in fg mono; do
+    for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+        icon="$ROOT/assets/icons/syaa-studio-$layer-$density.png"
+        if [ ! -f "$icon" ] && [ -f "$icon.b64" ]; then
+            base64 -d "$icon.b64" > "$icon"
+        fi
+    done
+done
 
 ABIS=("arm64-v8a")
 OUT_SUFFIX="arm64-v8a"
@@ -207,6 +221,16 @@ cp "$ROOT/assets/icons/syaa-studio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.
 cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
 cp "$ROOT/assets/icons/syaa-studio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
 cp "$ROOT/assets/icons/syaa-studio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
+# Legacy round icon (pre-adaptive launchers) + adaptive icon layers (API 26+).
+for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+    cp "$STAGE/res/mipmap-$density/ic_launcher.png" "$STAGE/res/mipmap-$density/ic_launcher_round.png"
+    cp "$ROOT/assets/icons/syaa-studio-fg-$density.png"   "$STAGE/res/mipmap-$density/ic_launcher_foreground.png"
+    cp "$ROOT/assets/icons/syaa-studio-mono-$density.png" "$STAGE/res/mipmap-$density/ic_launcher_monochrome.png"
+done
+mkdir -p "$STAGE/res/mipmap-anydpi-v26" "$STAGE/res/values"
+cp "$ROOT/tools/android/res/mipmap-anydpi-v26/ic_launcher.xml"       "$STAGE/res/mipmap-anydpi-v26/"
+cp "$ROOT/tools/android/res/mipmap-anydpi-v26/ic_launcher_round.xml" "$STAGE/res/mipmap-anydpi-v26/"
+cp "$ROOT/tools/android/res/values/ic_launcher_colors.xml"           "$STAGE/res/values/"
 
 # 4. Stage bundled runtime resources (extracted on launch by RustudioActivity).
 cp "$ROOT/api-dump.json" "$STAGE/assets/resources/api-dump.json"
