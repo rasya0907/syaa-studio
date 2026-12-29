@@ -19,7 +19,7 @@ const SYAA_HUB_BANNER_PNG: &[u8] = include_bytes!("../assets/icons/syaa-hub-bann
 
 /// Paints the Syaa Hub banner filling `width`, keeping its aspect ratio.
 pub fn syaa_hub_banner(ui: &mut egui::Ui, width: f32) {
-    let height = width * 447.0 / 960.0;
+    let height = width * 600.0 / 960.0;
     let (r, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let id = egui::Id::new("syaa-hub-banner");
     let texture = ui
@@ -65,7 +65,7 @@ pub fn paint_syaa_hub_banner(p: &Painter, r: Rect) {
             texture
         });
     // Cover-crop: banner aspect is 960x447; crop vertically to fill `r`.
-    let src_aspect = 960.0 / 447.0;
+    let src_aspect = 960.0 / 600.0;
     let dst_aspect = (r.width() / r.height().max(1.0)).max(0.1);
     let uv = if dst_aspect > src_aspect {
         let v_span = (src_aspect / dst_aspect).clamp(0.05, 1.0);
@@ -83,7 +83,7 @@ pub fn paint_logo(p: &Painter, r: Rect) {
     // Rounded navy tile behind the artwork: every logo in the app sits in a
     // curved container (radius ~28% of size), never a sharp-cornered square.
     let radius = (r.width().min(r.height()) * 0.28).clamp(4.0, 24.0);
-    p.rect_filled(r, radius, egui::Color32::from_rgb(0, 8, 44));
+    p.rect_filled(r, radius, egui::Color32::BLACK);
     p.rect_stroke(
         r,
         radius,

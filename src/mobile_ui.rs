@@ -1824,7 +1824,7 @@ pub(super) fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, presse
     let cr = CornerRadius::same(radius);
     let deep = theme::accent().gamma_multiply(if pressed { 0.5 } else { 0.62 });
     p.rect_filled(r, cr, deep);
-    let clip = p.with_clip_rect(r);
+    let clip = p.with_clip_rect(r.shrink(2.0));
     let sheen = Rect::from_min_max(
         Pos2::new(r.min.x - r.height() * 0.6, r.min.y),
         Pos2::new(r.min.x + r.width() * 0.55, r.min.y + r.height() * 0.62),
@@ -1836,7 +1836,7 @@ pub(super) fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, presse
     );
     clip.rect_filled(sheen2, CornerRadius::same(radius), Color32::from_white_alpha(14));
     let orbit_c = Pos2::new(r.max.x - r.height() * 0.42, r.center().y);
-    for (rad, alpha) in [(0.34_f32, 70_u8), (0.52, 42), (0.72, 24)] {
+    for (rad, alpha) in [(0.30_f32, 60_u8), (0.44, 36)] {
         clip.circle_stroke(
             orbit_c,
             r.height() * rad,

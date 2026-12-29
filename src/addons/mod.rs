@@ -501,17 +501,23 @@ pub fn init(mut config: DiscoveryConfig) {
     // scrolling it). Reset those once to the Syaa Hub dark default; a saved
     // dark theme is kept and marked chosen, and every explicit pick from
     // now on sets the marker so manual choices are never overridden.
-    if !rs::ui_theme_chosen() && s.active_ui_theme_id != DEFAULT_UI_THEME_ID {
-        let saved_appearance = s
-            .registry
-            .find_ui_theme(&s.active_ui_theme_id)
-            .map(|e| e.theme.appearance);
-        if saved_appearance == Some(Appearance::Light) {
-            rs::clear_saved_ui_theme();
-            s.active_ui_theme_id = DEFAULT_UI_THEME_ID.to_string();
-        } else if saved_appearance.is_some() {
-            rs::mark_ui_theme_chosen();
+    if !rs::ui_theme_migrated_v9() {
+        // v9 repair of the v7 migration: its marker could be set by an
+        // accidental scroll-tap, so a saved LIGHT theme from before v9 is
+        // reset once to the Syaa Hub dark default. Dark picks are kept.
+        // Every explicit pick from v9 on sets the marker (set_addon_ui_theme)
+        // and is never overridden again.
+        if s.active_ui_theme_id != DEFAULT_UI_THEME_ID {
+            let saved_appearance = s
+                .registry
+                .find_ui_theme(&s.active_ui_theme_id)
+                .map(|e| e.theme.appearance);
+            if saved_appearance == Some(Appearance::Light) {
+                rs::clear_saved_ui_theme();
+                s.active_ui_theme_id = DEFAULT_UI_THEME_ID.to_string();
+            }
         }
+        rs::mark_ui_theme_migrated_v9();
     }
     s.active_script_theme_id = rs::addon_script_theme();
     s.active_icon_pack_id = rs::addon_icon_pack();

@@ -186,6 +186,7 @@ pub struct Snippets {
     pub json_http: String,
     pub json_stdio: String,
     pub vscode_json: String,
+    pub gemini_json: String,
 }
 
 /// The connect commands / configs for a URL and token.
@@ -203,7 +204,15 @@ pub fn snippets(url: &str, token: Option<&str>) -> Snippets {
         json_http: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": http.clone() } })).unwrap_or_default(),
         json_stdio: serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": { "command": exe, "args": ["mcp"] } } })).unwrap_or_default(),
         // VS Code uses a top-level "servers" key instead of "mcpServers".
-        vscode_json: serde_json::to_string_pretty(&serde_json::json!({ "servers": { "syaa-studio": http } })).unwrap_or_default(),
+        vscode_json: serde_json::to_string_pretty(&serde_json::json!({ "servers": { "syaa-studio": http.clone() } })).unwrap_or_default(),
+        // Gemini CLI uses httpUrl instead of url.
+        gemini_json: {
+            let mut g = serde_json::json!({ "httpUrl": url });
+            if let Some(h) = token.map(|t| serde_json::json!({ "Authorization": format!("Bearer {t}") })) {
+                g["headers"] = h;
+            }
+            serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "syaa-studio": g } })).unwrap_or_default()
+        },
     }
 }
 
@@ -434,7 +443,7 @@ impl Editor {
                 ),
             );
             let narrow = safe.width() < 640.0 || safe.height() < 500.0 || rustudio_core::rustudio_settings::mobile_ui();
-            let pad = if narrow { Vec2::new(12.0, 12.0) } else { Vec2::splat(40.0) };
+            let pad = if narrow { Vec2::new(24.0, 24.0) } else { Vec2::splat(40.0) };
             let max_size = (safe.size() - pad).max(Vec2::new(260.0, 220.0));
             let def_size = if narrow {
                 max_size
@@ -456,6 +465,7 @@ impl Editor {
                 .resizable(!narrow)
                 .movable(!narrow)
                 .collapsible(false)
+                .title_bar(false)
                 .frame(
                     egui::Frame::window(&ctx.global_style())
                         .fill(BRAND_BG)
@@ -507,7 +517,7 @@ impl Editor {
                     ui.scope_builder(
                         egui::UiBuilder::new()
                             .max_rect(tab_rect)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(false)),
                         |ui| {
                             ui.set_clip_rect(tab_rect);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -720,7 +730,7 @@ impl Editor {
         // Pill strip: inset rounded container, selected tab is a royal-blue
         // brand pill (UICorner 12), smooth 160 ms selection fade.
         let pad = 6.0;
-        let tab_w = ((total_w - pad * 2.0) / Tab::ALL.len() as f32).max(56.0);
+        let tab_w = ((total_w - pad * 2.0) / Tab::ALL.len() as f32).floor().max(40.0);
         ui.add_space(pad);
         for tab in Tab::ALL {
             let selected = self.mcp.tab == tab;
@@ -1339,6 +1349,34 @@ impl Editor {
         snippet_card(ui, "VS Code (.vscode/mcp.json)", &sn.vscode_json, 7, touch_sized);
         ui.add_space(10.0);
         snippet_card(ui, "Cursor / Muse / klien MCP generik (mcpServers JSON)", &sn.json_http, 7, touch_sized);
+        ui.add_space(10.0);
+        snippet_card(ui, "Gemini CLI (~/.gemini/settings.json)", &sn.gemini_json, 7, touch_sized);
+        ui.add_space(10.0);
+        snippet_card(ui, "Qwen Code / Qwen-Agent (mcpServers JSON)", &sn.json_http, 7, touch_sized);
+        ui.add_space(10.0);
+        snippet_card(
+            ui,
+            "DeepSeek (lewat Cline / Cherry Studio)",
+            "Aplikasi chat DeepSeek belum punya klien MCP bawaan, jadi tidak bisa nyambung langsung. Pakai Cline atau Cherry Studio dengan model DeepSeek (API key DeepSeek dimasukkan di klien itu, bukan di Syaa Studio), lalu tempel JSON generik di kartu Cursor/generik di atas sebagai server MCP-nya.",
+            4,
+            touch_sized,
+        );
+        ui.add_space(10.0);
+        snippet_card(
+            ui,
+            "Muse (muse.ai)",
+            "Tambah custom connector / MCP server remote di muse.ai, tempel URL endpoint di kartu paling atas, lalu approve OAuth yang muncul di panel ini. Tidak perlu API key untuk MCP.",
+            3,
+            touch_sized,
+        );
+        ui.add_space(10.0);
+        snippet_card(
+            ui,
+            "MCP vs API key — bedanya apa?",
+            "MCP = AI di luar app (Muse, Gemini CLI, Qwen, Cline+DeepSeek, dll) nyambung KE Syaa Studio lewat relay mcp.syahub.biz.id + OAuth/token di panel ini, dengan izin sesuai tab Izin. API key = fitur AI assistant bawaan di dalam app (menu Assistant > Providers & API keys): key Anthropic/OpenAI/Gemini milikmu sendiri, tersimpan lokal di HP, ditampilkan masked, tidak pernah di-log. Dua hal berbeda; MCP tidak butuh API key, assistant internal tidak butuh MCP.",
+            6,
+            touch_sized,
+        );
         ui.add_space(10.0);
         snippet_card(
             ui,

@@ -2334,6 +2334,17 @@ pub fn set_addon_ui_theme(id: &str) {
         (!t.is_empty() && t != DEFAULT_UI_THEME).then(|| Value::String(t.to_string())),
     );
     set_bool("ui_theme_chosen", true);
+    set_bool("ui_theme_migrated_v9", true);
+}
+
+/// v9 migration marker: the v7 marker could be set by an accidental
+/// scroll-tap in the theme picker, leaving a light theme active forever.
+pub fn ui_theme_migrated_v9() -> bool {
+    resolve_bool_off_default(None, saved("ui_theme_migrated_v9").as_ref())
+}
+
+pub fn mark_ui_theme_migrated_v9() {
+    set_bool("ui_theme_migrated_v9", true);
 }
 
 /// Whether the user has explicitly picked a UI theme (v7+ marker; older

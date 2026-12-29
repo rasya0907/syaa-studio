@@ -1044,19 +1044,23 @@ impl Dialog {
         let mut win = egui::Window::new(rustudio_core::i18n::tr("studio_settings"))
             .id(egui::Id::new("studio_settings_dialog"))
             .collapsible(false)
+            .title_bar(false)
             .constrain_to(screen)
             .frame(egui::Frame::window(&ctx.global_style()).fill(c::bg()).inner_margin(egui::Margin::same(0)).corner_radius(18));
         if self.fill {
-            win = win.title_bar(false).fixed_rect(screen);
+            win = win.fixed_rect(screen);
         } else {
+            // Clamp to 92% of the safe screen, centered, fixed on phones so
+            // a remembered desktop size can never push it off-frame.
+            let size = Vec2::new(900.0, 620.0).min(screen.size() * 0.92);
             win = win
                 .open(&mut open)
-                .resizable(true)
-                .default_size(Vec2::new(900.0, 620.0).min(screen.size() - Vec2::splat(40.0)))
-                .default_pos(screen.center() - Vec2::new(450.0, 310.0).min(screen.size() * 0.5 - Vec2::splat(20.0)));
+                .resizable(screen.width() >= 1000.0)
+                .fixed_size(size)
+                .fixed_pos(screen.center() - size * 0.5);
         }
         let mut close = false;
-        let resp = win.show(ctx, |ui| close = self.body(ui));
+        let resp = win.show(ctx, |ui| { popup_fade(ui, egui::Id::new("studio_settings_dialog")); close = self.body(ui); });
         self.rect = resp.map(|r| r.response.rect);
         if !open || close {
             self.open = false;
@@ -1073,7 +1077,7 @@ impl Dialog {
         let full = Rect::from_min_size(full.min, Vec2::new(full.width().max(1.0), full.height().max(1.0)));
         ui.allocate_rect(full, Sense::hover());
         let p = ui.painter().clone();
-        p.rect_filled(full, 0.0, c::bg());
+        p.rect_filled(full, 18.0, c::bg());
 
         // Search bar (Studio: 26 px, the magnifier, "Search...").
         let sr = Rect::from_min_size(full.min + Vec2::new(10.0, 10.0), Vec2::new(full.width() - 20.0, 34.0));
@@ -1149,7 +1153,7 @@ impl Dialog {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(grid).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(grid);
         let mut area = egui::ScrollArea::vertical()
-            .id_salt(("studio_settings_grid", self.page, self.search.clone()))
+            .id_salt(("studio_settings_grid", self.page))
             .auto_shrink([false, false]);
         if let Some(y) = self.scroll_to.take() {
             area = area.vertical_scroll_offset(y);
@@ -1164,7 +1168,7 @@ impl Dialog {
             let fill = if resp.hovered() { c::button_hover() } else { c::button() };
             ui.painter().rect(
                 r,
-                2.0,
+                10.0,
                 fill,
                 egui::Stroke::new(1.0, c::divider()),
                 egui::StrokeKind::Inside,
@@ -1560,10 +1564,17 @@ impl Dialog {
         if self.search.is_empty() {
             // Compact brand banner: landscape phones must see Appearance
             // immediately, so cap height (~110pt) instead of filling screen.
-            let banner_w = (w * 0.52).clamp(200.0, 300.0).min(w);
-            crate::icons::syaa_hub_banner(ui, banner_w);
-            ui.add_space(4.0);
-            // Royal-blue brand rule under the banner, Syaa Studio identity.
+            // Small lockup only — no big banner (syaa 2026-12-29).
+            ui.horizontal(|ui| {
+                crate::icons::logo(ui, 34.0);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("Syaa Studio").size(15.0).strong().color(c::text()));
+                    ui.label(egui::RichText::new("Powered by Syaa Hub").size(11.0).color(c::text_dim()));
+                });
+            });
+            ui.add_space(6.0);
+            let banner_w = w.min(220.0);
             let (rule, _) = ui.allocate_exact_size(Vec2::new(banner_w, 3.0), Sense::hover());
             let rp = ui.painter();
             rp.rect_filled(rule, egui::CornerRadius::same(2), c::accent());
@@ -2152,7 +2163,7 @@ impl Dialog {
             .corner_radius(14)
             .inner_margin(egui::Margin { left: 14, right: 12, top: 10, bottom: 12 });
         frame.show(ui, |ui| {
-            ui.set_width((w - 32.0).max(160.0));
+            ui.set_width((w - 28.0).max(160.0));
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
             ui.label(
                 egui::RichText::new(rustudio_core::i18n::tr("choose_theme"))

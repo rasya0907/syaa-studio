@@ -795,8 +795,8 @@ fn theme_swatch_card(
     } else {
         theme::divider()
     };
-    p.rect_filled(rect, 11.0, theme::panel_alt());
-    p.rect_stroke(rect, 11.0, Stroke::new(1.0 + sel_t, border_col), egui::StrokeKind::Inside);
+    p.rect_filled(rect, 14.0, theme::panel_alt());
+    p.rect_stroke(rect, 14.0, Stroke::new(1.0 + sel_t, border_col), egui::StrokeKind::Inside);
 
     // Rich mini-IDE preview strip
     let prev = Rect::from_min_max(

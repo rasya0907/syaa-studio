@@ -1825,6 +1825,8 @@ impl Editor {
                                 }
                             });
                         });
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("API key di sini untuk AI assistant bawaan app (Anthropic/OpenAI/Gemini milikmu sendiri). Key tersimpan lokal di perangkat, ditampilkan masked, tidak pernah di-log. Ini beda dari MCP: MCP adalah AI luar yang nyambung ke Syaa Studio lewat relay + OAuth/token di panel MCP, tanpa API key.").size(11.5).color(text_muted()));
                         ui.add_space(12.0);
 
                         // Featured LowerInference referral card in the API keys area

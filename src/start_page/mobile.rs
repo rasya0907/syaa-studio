@@ -87,7 +87,7 @@ fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, pressed: bool) {
     let cr = CornerRadius::same(radius);
     let deep = theme::accent().gamma_multiply(if pressed { 0.5 } else { 0.62 });
     p.rect_filled(r, cr, deep);
-    let clip = p.with_clip_rect(r);
+    let clip = p.with_clip_rect(r.shrink(2.0));
     // Diagonal sheen: two translucent bands sweeping from the top-left.
     let sheen = Rect::from_min_max(
         Pos2::new(r.min.x - r.height() * 0.6, r.min.y),
@@ -101,7 +101,7 @@ fn paint_brand_surface(p: &egui::Painter, r: Rect, radius: u8, pressed: bool) {
     clip.rect_filled(sheen2, CornerRadius::same(radius), Color32::from_white_alpha(14));
     // Orbit rings echoing the logo, tucked into the right side.
     let orbit_c = Pos2::new(r.max.x - r.height() * 0.42, r.center().y);
-    for (rad, alpha) in [(0.34_f32, 70_u8), (0.52, 42), (0.72, 24)] {
+    for (rad, alpha) in [(0.30_f32, 60_u8), (0.44, 36)] {
         clip.circle_stroke(
             orbit_c,
             r.height() * rad,
@@ -617,52 +617,12 @@ fn paint_right_fade(p: &egui::Painter, rect: Rect, bg: Color32) {
     }
 }
 
-/// Syaa Hub hero banner at the top of the home content: the official
-/// wordmark banner in a rounded brand card with the community tagline.
-/// This is the first thing users see, so Syaa Studio reads as its own app
-/// instead of a recolored upstream start page.
-fn mobile_hero(ui: &mut egui::Ui, compact: bool) {
-    let w = ui.available_width();
-    let h = if compact { 84.0 } else { 96.0 };
-    let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    let p = ui.painter();
-    paint_card_shadow(p, r, 20);
-    let clip = p.with_clip_rect(r);
-    // Brand gradient fills the card; the banner sits contained (full
-    // wordmark, never cropped) centered on top of it.
-    paint_brand_surface(p, r, 20, false);
-    let banner_h = r.height() - 30.0;
-    let banner_w = (banner_h * 960.0 / 447.0).min(r.width());
-    let banner_r = Rect::from_center_size(
-        Pos2::new(r.center().x, r.min.y + banner_h * 0.5),
-        Vec2::new(banner_w, banner_h),
-    );
-    crate::icons::paint_syaa_hub_banner(&clip, banner_r);
-    // Orbit accent in the corner, matching the brand surface motif.
-    clip.circle_stroke(
-        Pos2::new(r.max.x - 26.0, r.min.y + 24.0),
-        15.0,
-        Stroke::new(1.4, Color32::from_white_alpha(90)),
-    );
-    clip.circle_filled(Pos2::new(r.max.x - 13.0, r.min.y + 15.0), 2.6, Color32::from_white_alpha(220));
-    p.rect_stroke(r, CornerRadius::same(20), Stroke::new(1.0, card_border()), StrokeKind::Inside);
-    p.text(
-        Pos2::new(r.center().x, r.max.y - 15.0),
-        Align2::CENTER_CENTER,
-        "Build. Share. Create. Together.",
-        FontId::proportional(13.5),
-        Color32::WHITE,
-    );
-    ui.add_space(12.0);
-}
-
 /// Brand lockup: mark inside a royal-blue gradient tile, wordmark, and the
 /// "Powered by Syaa Hub" tagline under it.
 fn brand_lockup(ui: &mut egui::Ui, compact: bool) {
     let tile = if compact { 34.0 } else { 38.0 };
     let (tr, _) = ui.allocate_exact_size(Vec2::splat(tile), Sense::hover());
-    paint_brand_surface(ui.painter(), tr, 14, false);
-    crate::icons::paint_logo(ui.painter(), tr.shrink(2.0));
+    crate::icons::paint_logo(ui.painter(), tr);
     ui.add_space(8.0);
     let title_size = if compact { 16.5 } else { 18.0 };
     let (text_r, _) = ui.allocate_exact_size(Vec2::new(118.0, tile), Sense::hover());
@@ -822,7 +782,6 @@ impl Editor {
                         } else {
                             match self.start.mobile_tab {
                                 MobileTab::Recent => {
-                                    mobile_hero(ui, compact);
                                     if portrait {
                                         self.mobile_quick_actions(ui, compact, todo);
                                         ui.add_space(12.0);
@@ -839,7 +798,6 @@ impl Editor {
                                     self.devices_section(ui, Some(compact), false, false, todo);
                                 }
                                 MobileTab::Templates => {
-                                    mobile_hero(ui, compact);
                                     if portrait {
                                         self.mobile_quick_actions(ui, compact, todo);
                                         ui.add_space(12.0);
@@ -896,7 +854,12 @@ impl Editor {
                 !matches!(l, Some(Ok(v)) if v.is_empty()) && !matches!(l, Some(Err(_)))
             })
             .cloned()
-            .collect()
+            .fold(Vec::new(), |mut acc: Vec<GroupInfo>, g| {
+                if !acc.iter().any(|x| x.id == g.id) {
+                    acc.push(g);
+                }
+                acc
+            })
     }
 
     /// Row 1 of mobile header: brand mark + optional inline search (landscape,
