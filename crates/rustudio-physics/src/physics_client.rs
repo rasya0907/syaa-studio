@@ -794,7 +794,13 @@ impl ClientSim {
             {
                 continue;
             }
-            if self.near.insert(*r, frame).is_none() {
+            // Requeue not only on first sight: a part remembered in `near`
+            // whose collider was dropped meanwhile (a sync that found it
+            // skipped, a reconcile, a hold/delegate toggle) must come back,
+            // or the floor under a respawning character stays missing for
+            // the rest of the session while `near` claims it is present.
+            let missing = !p.parts.contains_key(r) || p.skip.contains(r) || !p.external.contains(r);
+            if self.near.insert(*r, frame).is_none() || missing {
                 p.skip.remove(r);
                 p.external.insert(*r);
                 requeue.push(*r);
@@ -802,6 +808,13 @@ impl ClientSim {
         }
         self.near.retain(|r, seen| {
             if self.local_unanchored.contains(r) || self.delegated.contains(r) || exclude.contains(r) || p.in_humanoid(*r) {
+                // Leaving the near set this way must also drop the fixed
+                // external collider (e.g. a part pulled in before it became
+                // the local character's own): a stale duplicate collider
+                // otherwise lingers at its spawn pose.
+                if p.external.remove(r) {
+                    requeue.push(*r);
+                }
                 return false;
             }
             if frame.saturating_sub(*seen) <= NEAR_KEEP {
@@ -1450,7 +1463,10 @@ impl ClientSim {
                 if self.local_unanchored.contains(r) {
                     continue;
                 }
-                if self.near.insert(*r, frame).is_none() {
+                // Same self-heal as pull_near_around: remembered in `near`
+                // but collider gone means requeue, not trust the memory.
+                let missing = !p.parts.contains_key(r) || p.skip.contains(r) || !p.external.contains(r);
+                if self.near.insert(*r, frame).is_none() || missing {
                     p.skip.remove(r);
                     p.external.insert(*r);
                     requeue.push(*r);
@@ -1914,6 +1930,40 @@ mod tests {
         );
         doc.mark_tree(model);
         (model, root, vec![(root, root_xf), (head, head_xf)])
+    }
+
+    #[test]
+    fn late_core_part_name_rebuilds_sensor_into_collider() {
+        // Avatar load / replication can build the body while a core part
+        // still carries a placeholder name and CanCollide=false (the R15
+        // torso's document value): the collider starts as a sensor. When
+        // the real name arrives, refresh must rebuild it collidable, or
+        // the character falls through every floor.
+        let mut cd = Document::new_place();
+        let (model, root, parts) = insert_test_character(&mut cd, Vec3::new(0.0, 10.0, 0.0));
+        let head = parts[1].0;
+        if let Some(inst) = cd.dom.get_by_ref_mut(head) {
+            inst.name = "Part".to_string();
+            inst.properties.insert(ustr("CanCollide"), Variant::Bool(false));
+        }
+        let c2s = rustudio_core::RefMap::default();
+        let mut sim = ClientSim::default();
+        let sensor = |sim: &ClientSim| {
+            let p = sim.physics().unwrap();
+            let h = p.hums.by_model.get(&model).unwrap();
+            let hp = h.parts.iter().find(|x| x.part == head).unwrap();
+            p.world.colliders.get(hp.collider).unwrap().is_sensor()
+        };
+        {
+            let p = sim.ensure_world_for_character(&mut cd, &c2s, rustudio_core::collision_groups::shared(), None);
+            p.add_humanoid(&cd, model, root, &parts);
+        }
+        assert!(sensor(&sim), "placeholder-named core part starts as sensor");
+        if let Some(inst) = cd.dom.get_by_ref_mut(head) {
+            inst.name = "Head".to_string();
+        }
+        sim.physics_mut().unwrap().refresh_humanoid(&cd, model, root, &parts);
+        assert!(!sensor(&sim), "renamed core part must rebuild collidable");
     }
 
     #[test]

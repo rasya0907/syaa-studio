@@ -860,7 +860,7 @@ impl crate::app::Editor {
     /// once it is wide enough. Status changes crossfade while the
     /// width springs to the new size; idle shrinks back to the orb;
     /// gone shrinks + fades. One shape, interpolated every frame,
-    /// critically-damped springs (~450 ms), no size/position jumps.
+    /// critically-damped springs (~600 ms), no size/position jumps.
     fn mcp_presence_island(&mut self, ctx: &egui::Context, dt: f32) {
         let id_lang = rustudio_core::i18n::language_id() != "en";
         let screen = ctx.content_rect();
@@ -917,15 +917,22 @@ impl crate::app::Editor {
         // Active = pill with status; present-but-idle = orb only.
         let expanded = rows.iter().any(|r| r.5 < 6.0);
         let target_alpha = if total == 0 { 0.0 } else { 1.0 };
-        // Critically-damped spring step (no overshoot, ~450 ms settle).
+        // Critically-damped spring (no overshoot), sub-stepped at
+        // <=1/240 s so a dropped frame can never make the morph
+        // jitter or overshoot (explicit Euler at raw dt did both).
+        // omega 8.5 settles in ~600 ms, Siri-smooth.
         let spring = |x: &mut f32, v: &mut f32, target: f32, omega: f32| {
-            let accel = omega * omega * (target - *x) - 2.0 * omega * *v;
-            *v += accel * dt;
-            *x += *v * dt;
+            let steps = ((dt / (1.0 / 240.0)).ceil() as u32).clamp(1, 24);
+            let hstep = dt / steps as f32;
+            for _ in 0..steps {
+                let accel = omega * omega * (target - *x) - 2.0 * omega * *v;
+                *v += accel * hstep;
+                *x += *v * hstep;
+            }
         };
         let p = &mut self.mcp.presence;
-        p.island_alpha += (target_alpha - p.island_alpha) * (1.0 - (-dt * 7.0).exp());
-        spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 13.0);
+        p.island_alpha += (target_alpha - p.island_alpha) * (1.0 - (-dt * 4.5).exp());
+        spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 8.0);
         if p.island_alpha < 0.02 && target_alpha == 0.0 {
             p.island_pop = 0.0;
             p.island_pop_vel = 0.0;
@@ -936,10 +943,11 @@ impl crate::app::Editor {
             return;
         }
         let alpha = p.island_alpha.clamp(0.0, 1.0);
-        // Gentle ease-out-back on the pop spring for the orb scale-in.
-        let pop = p.island_pop.clamp(0.0, 1.05);
-        let back = 1.0 + 1.4 * (pop - 1.0).powi(3) + 0.4 * (pop - 1.0).powi(2);
-        let scale = (0.35 + 0.65 * back).clamp(0.1, 1.05);
+        // Soft scale-in from the pop spring; smoothstep, no
+        // ease-out-back overshoot (that read as a bounce, not Siri).
+        let pop = p.island_pop.clamp(0.0, 1.0);
+        let smooth = pop * pop * (3.0 - 2.0 * pop);
+        let scale = 0.70 + 0.30 * smooth;
         ctx.request_repaint();
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -952,32 +960,28 @@ impl crate::app::Editor {
         let rgba = |c: [u8; 3], a: f32| {
             Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha * a) as u8)
         };
-        // Sit IN the Home/Model tab row (syaa: "pas di jejeran home
-        // model, tinggi nya segitu pas"): centre aligned with the tab
-        // row's centre and never taller than that row. Tab rects are
-        // recorded in ui_rects by paint_ribbon_tabs_studio. Fallback
-        // (no tabs laid out yet): hug the ribbon strip's bottom edge.
-        let tab_row = ["tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins"]
+        // Floating overlay, truly centred horizontally (v16.1, syaa:
+        // profile was too small squashed into the 24 pt tab row and
+        // the gap-nudge pushed it off-centre). Full height 62 pt ->
+        // avatar O54 (syaa: medium, not too big).
+        // It floats just below the ribbon/tab strip so
+        // it never covers Home/Model or ribbon tools; cy is fixed
+        // from the FULL height so the pop grows around its centre
+        // instead of sliding down.
+        const FULL_H: f32 = 62.0;
+        let h = FULL_H * scale;
+        let strip_bottom = ["tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins"]
             .iter()
             .filter_map(|k| self.ui_rects.get(*k).copied())
-            .filter(|r| r.width() > 1.0 && r.height() > 1.0 && r.min.x.is_finite() && r.min.y.is_finite())
-            .reduce(|a, b| a.union(b));
-        let (h, cy) = match tab_row {
-            Some(row) => ((48.0 * scale).min(row.height()), row.center().y),
-            None => {
-                let top = self
-                    .hud
-                    .ribbon_rect
-                    .map(|r| r.max.y + 6.0)
-                    .unwrap_or(screen.min.y + 64.0)
-                    .max(screen.min.y + 8.0);
-                let h = 48.0 * scale;
-                (h, top + h * 0.5)
-            }
-        };
-        // Horizontal centre; nudged into a free gap of the tab row
-        // below once the pill width is known, so it never covers the
-        // Home/Model tabs or the row's side controls.
+            .filter(|r| r.width() > 1.0 && r.height() > 1.0 && r.min.y.is_finite())
+            .map(|r| r.max.y)
+            .fold(f32::MIN, f32::max);
+        let ribbon_bottom = self.hud.ribbon_rect.map(|r| r.max.y).unwrap_or(f32::MIN);
+        let top = strip_bottom
+            .max(ribbon_bottom)
+            .max(screen.min.y + 56.0)
+            + 12.0;
+        let cy = top + FULL_H * 0.5;
         let mut cx = screen.center().x;
 
         // Status text + crossfade bookkeeping.
@@ -997,86 +1001,46 @@ impl crate::app::Editor {
         if text.is_empty() {
             text = "AI".into();
         }
-        let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(12.5), Color32::WHITE);
-        let max_w = (screen.width() - 24.0).clamp(160.0, 380.0);
+        let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(14.5), Color32::WHITE);
+        let max_w = (screen.width() - 32.0).clamp(200.0, 480.0);
         // Orb width = height; pill fits avatar + text + padding.
         let target_w = if expanded {
-            (galley.size().x + h + 30.0).clamp(h + 96.0, max_w)
+            (galley.size().x + FULL_H + 38.0).clamp(FULL_H + 120.0, max_w)
         } else {
-            h
+            FULL_H
         };
         let p = &mut self.mcp.presence;
         if p.island_text != text {
             p.island_prev_text = std::mem::replace(&mut p.island_text, text.clone());
             p.island_text_t = 0.0;
         }
-        p.island_text_t = (p.island_text_t + dt / 0.28).min(1.0);
+        p.island_text_t = (p.island_text_t + dt / 0.38).min(1.0);
         if p.island_w < 1.0 {
-            p.island_w = h * 0.6;
+            p.island_w = FULL_H * 0.70;
         }
-        spring(&mut p.island_w, &mut p.island_w_vel, target_w, 13.0);
-        let mut w = p.island_w.clamp(h * 0.6, max_w);
-        if let Some(row) = tab_row {
-            // Free gaps in the tab row: screen margins minus the tabs
-            // and any side controls sharing the row. Prefer the gap
-            // nearest screen centre that fits the pill; if none fits,
-            // shrink into the widest gap instead of covering a tab.
-            let mut occupied: Vec<(f32, f32)> = [
-                "tab.Home", "tab.Model", "tab.Avatar", "tab.UI", "tab.Script", "tab.Plugins",
-                "ribbon.overflow", "account", "collab.button", "mcp.button",
-                "assistant.button", "filesync.button", "test.play", "test.pause",
-                "test.stop", "test.type",
-            ]
-            .iter()
-            .filter_map(|k| self.ui_rects.get(*k).copied())
-            .filter(|r| {
-                r.width() > 1.0
-                    && r.height() > 1.0
-                    && (r.center().y - row.center().y).abs() <= row.height()
-            })
-            .map(|r| (r.min.x - 6.0, r.max.x + 6.0))
-            .collect();
-            occupied.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            let mut gaps: Vec<(f32, f32)> = Vec::new();
-            let mut cursor = screen.min.x + 8.0;
-            for (a, b) in occupied {
-                if a > cursor {
-                    gaps.push((cursor, a));
-                }
-                cursor = cursor.max(b);
-            }
-            if cursor < screen.max.x - 8.0 {
-                gaps.push((cursor, screen.max.x - 8.0));
-            }
-            let centre = screen.center().x;
-            if let Some(&(a, b)) = gaps
-                .iter()
-                .filter(|(a, b)| b - a >= w)
-                .min_by(|g1, g2| {
-                    let d = |g: &(f32, f32)| ((g.0 + g.1) * 0.5 - centre).abs();
-                    d(g1).partial_cmp(&d(g2)).unwrap_or(std::cmp::Ordering::Equal)
-                })
-            {
-                cx = centre.clamp(a + w * 0.5, b - w * 0.5);
-            } else if let Some(&(a, b)) = gaps
-                .iter()
-                .max_by(|g1, g2| (g1.1 - g1.0).partial_cmp(&(g2.1 - g2.0)).unwrap_or(std::cmp::Ordering::Equal))
-            {
-                w = w.min((b - a).max(h));
-                cx = (a + b) * 0.5;
-            }
+        spring(&mut p.island_w, &mut p.island_w_vel, target_w, 8.5);
+        let w = (p.island_w * scale).clamp(h * 0.70, max_w);
+        // Centre the whole group: extra AI orbs sit right of the
+        // pill, so shift the pill left by half their width. cx
+        // follows the spring width, so this stays smooth mid-morph.
+        let others = rows.len().saturating_sub(1) as f32;
+        if others > 0.0 {
+            cx -= others * 52.0 * scale * 0.5;
         }
-        let text_t = p.island_text_t;
+        let raw_t = p.island_text_t.clamp(0.0, 1.0);
+        let text_t = raw_t * raw_t * (3.0 - 2.0 * raw_t);
         let prev_text = p.island_prev_text.clone();
-        // Text only once the pill is wide enough (Siri reveal).
-        let reveal = ((w - h - 30.0) / 70.0).clamp(0.0, 1.0);
+        // Text only once the pill is wide enough (Siri reveal),
+        // smoothstepped so it fades in, never pops.
+        let raw_reveal = ((w - h - 38.0) / 95.0).clamp(0.0, 1.0);
+        let reveal = raw_reveal * raw_reveal * (3.0 - 2.0 * raw_reveal);
         let pill = Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(w, h));
         let radius = CornerRadius::same((h * 0.5) as u8);
 
         // Glass body: shadow, theme glass, aurora wash, soft stroke.
         // Layered soft shadow: several faint rounded rects, no hard edge.
-        let shadow_scale = (h / 48.0).min(1.0);
-        for (dy, a) in [(7.0, 22.0), (5.0, 30.0), (3.0, 38.0)] {
+        let shadow_scale = scale;
+        for (dy, a) in [(10.0, 20.0), (7.0, 28.0), (4.0, 36.0)] {
             let dy = dy * shadow_scale;
             painter.rect_filled(pill.translate(Vec2::new(0.0, dy)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (a * alpha) as u8));
         }
@@ -1089,7 +1053,7 @@ impl crate::app::Editor {
         for (i, c) in [lead, lead2].into_iter().enumerate() {
             let fx = 0.5 + 0.40 * (time * 0.30 + i as f32 * 2.4).sin();
             let gx = pill.min.x + pill.width() * fx;
-            for (inset, a) in [(10.0, 0.05), (6.0, 0.07), (3.0, 0.09)] {
+            for (inset, a) in [(14.0, 0.05), (9.0, 0.07), (4.0, 0.09)] {
                 if inset >= h * 0.5 - 2.0 { continue; }
                 let band = Rect::from_min_max(
                     Pos2::new((gx - h * 0.9).max(pill.min.x + inset), pill.min.y + inset),
@@ -1121,17 +1085,17 @@ impl crate::app::Editor {
                 pos.x.clamp(pill.min.x + 3.0, pill.max.x - 3.0),
                 pos.y.clamp(pill.min.y + 3.0, pill.max.y - 3.0),
             );
-            painter.circle_filled(pos, (8.0 * scale).min(h * 0.34), rgba(c, 0.14));
-            painter.circle_filled(pos, (4.0 * scale).min(h * 0.17), rgba(c, 0.22));
+            painter.circle_filled(pos, (11.0 * scale).min(h * 0.34), rgba(c, 0.14));
+            painter.circle_filled(pos, (5.5 * scale).min(h * 0.17), rgba(c, 0.22));
         }
         let pulse = 0.55 + 0.45 * (time * 2.2).sin();
-        painter.rect_stroke(pill, radius, Stroke::new(1.2, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
+        painter.rect_stroke(pill, radius, Stroke::new(1.6, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
 
         // Lead avatar: round, left inside the pill (centred as orb).
-        let av_r = (h * 0.5 - 3.0).max(6.0);
+        let av_r = (h * 0.5 - 4.0).max(8.0);
         let av_c = Pos2::new(pill.min.x + h * 0.5, cy);
         if let Some((brand0, mono, col, col2, _st, age)) = rows.first() {
-            painter.circle_stroke(av_c, av_r + 2.0 + pulse * 1.4, Stroke::new(1.8, rgba(*col, 0.50 * pulse)));
+            painter.circle_stroke(av_c, av_r + 2.5 + pulse * 1.8, Stroke::new(2.4, rgba(*col, 0.50 * pulse)));
             // Solid backing so the logo never looks washed out.
             painter.circle_filled(av_c, av_r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             painter.circle_filled(av_c, av_r, Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (255.0 * alpha) as u8));
@@ -1144,36 +1108,37 @@ impl crate::app::Editor {
             }
             let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
             let dot = av_c + Vec2::new(av_r * 0.72, av_r * 0.72);
-            painter.circle_filled(dot, (5.0 * scale).min(h * 0.21), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
-            painter.circle_filled(dot, (3.8 * scale).min(h * 0.16), rgba([52, 199, 89], dot_a));
+            painter.circle_filled(dot, 8.5 * scale, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            painter.circle_filled(dot, 6.2 * scale, rgba([52, 199, 89], dot_a));
         }
 
         // Status text: crossfade old -> new, slide-in with reveal.
         if reveal > 0.01 {
             let text_col = rustudio_engine::theme::text();
-            let tx = pill.min.x + h + 6.0 + (1.0 - reveal) * 8.0;
+            let tx = pill.min.x + h + 10.0 + (1.0 - reveal) * 14.0;
             let draw = |txt: &str, a: f32, dy: f32| {
                 if a <= 0.01 || txt.is_empty() {
                     return;
                 }
-                let g = painter.layout_no_wrap(txt.to_string(), FontId::proportional(12.5), Color32::WHITE);
+                let g = painter.layout_no_wrap(txt.to_string(), FontId::proportional(14.5), Color32::WHITE);
                 clip.galley(
                     Pos2::new(tx, cy - g.size().y * 0.5 + dy),
                     g,
                     Color32::from_rgba_unmultiplied(text_col.r(), text_col.g(), text_col.b(), (255.0 * alpha * reveal * a) as u8),
                 );
             };
-            draw(&prev_text, 1.0 - text_t, -4.0 * text_t);
-            draw(&text, text_t, 4.0 * (1.0 - text_t));
+            draw(&prev_text, 1.0 - text_t, -5.0 * text_t);
+            draw(&text, text_t, 5.0 * (1.0 - text_t));
         }
 
         // Other AIs: small orbs beside the pill, following its morph.
         for (i, (brand_i, mono, col, col2, _st, _age)) in rows.iter().enumerate().skip(1) {
-            let side = if i % 2 == 1 { 1.0 } else { -1.0 };
-            let step = ((i + 1) / 2) as f32;
-            let r = (15.0 * scale).min(h * 0.5 - 2.0).max(5.0);
-            let centre = Pos2::new(cx + side * (w * 0.5 + 8.0 + r + (step - 1.0) * 38.0 * scale), cy);
-            painter.circle_stroke(centre, r + 2.0, Stroke::new(1.6, rgba(*col, 0.45 * pulse)));
+            let r = 20.0 * scale;
+            let centre = Pos2::new(
+                pill.max.x + 12.0 * scale + r + (i - 1) as f32 * 52.0 * scale,
+                cy,
+            );
+            painter.circle_stroke(centre, r + 2.5, Stroke::new(2.0, rgba(*col, 0.45 * pulse)));
             painter.circle_filled(centre, r + 1.2, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
             if let Some(tex) = avatar_texture(ctx, brand_i) {
                 painter.image(tex.id(), Rect::from_center_size(centre, Vec2::splat(r * 2.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));

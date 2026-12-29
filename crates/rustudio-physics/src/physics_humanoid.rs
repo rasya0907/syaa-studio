@@ -858,7 +858,7 @@ impl Physics {
                 // the manifolds' points itself)
                 .active_hooks(if self.studio.is_some() { rp::ActiveHooks::empty() } else { rp::ActiveHooks::MODIFY_SOLVER_CONTACTS })
                 .user_data(weights_data(props.friction_weight, props.elasticity_weight))
-                .sensor(!(sig.collide || core_collides(&name)))
+                .sensor(!(sig.collide || core_collides(&name) || *r == root))
                 .collision_groups(groups);
             let local = inv * pose(xf);
             let c = self.world.insert_collider(b.position(local * offset), Some(body));
@@ -869,7 +869,7 @@ impl Physics {
             self.hums.of_part.insert(*r, model);
             let size = sig.size.max(Vec3::splat(0.05));
             let volume = if props.density > 1e-6 { pm.mass / props.density } else { 0.0 };
-            list.push(HumPart { part: *r, collider: c, offset, friction: props.friction, mp, size, volume, force_collide: core_collides(&name) });
+            list.push(HumPart { part: *r, collider: c, offset, friction: props.friction, mp, size, volume, force_collide: core_collides(&name) || *r == root });
         }
         if let Some(ov) = client {
             for &(cr, local_xf) in ov.extra_parts {
@@ -953,6 +953,13 @@ impl Physics {
                 sig.fidelity = crate::collision::FIDELITY_BOX;
             }
             r.hash(&mut h);
+            // The name decides force_collide (core rig parts) and the
+            // box-vs-mesh body-part rule at build time. A part whose real
+            // name arrives after the body was built (avatar load /
+            // replication renaming a placeholder) must trigger a rebuild,
+            // or its torso stays a sensor and the character falls through
+            // every floor while every other signature input looks final.
+            name.hash(&mut h);
             for v in [sig.size.x, sig.size.y, sig.size.z] {
                 v.to_bits().hash(&mut h);
             }
@@ -995,6 +1002,7 @@ impl Physics {
             for &(cr, _) in ov.extra_parts {
                 let Some((_, sig)) = part_sig(ov.doc, cr) else { continue };
                 cr.hash(&mut h);
+                ov.doc.dom.get_by_ref(cr).map(|i| i.name.as_str()).unwrap_or_default().hash(&mut h);
                 for v in [sig.size.x, sig.size.y, sig.size.z] {
                     v.to_bits().hash(&mut h);
                 }
@@ -1419,7 +1427,7 @@ impl Physics {
             // Core rig parts stay collidable (see HumPart::force_collide):
             // a document CanCollide=false that arrived via avatar load /
             // replication must not turn the torso into a sensor.
-            let on = *on || p.force_collide;
+            let on = *on || p.force_collide || p.part == h.root;
             if let Some(c) = self.world.colliders.get_mut(p.collider) {
                 if c.is_sensor() == on {
                     c.set_sensor(!on);
