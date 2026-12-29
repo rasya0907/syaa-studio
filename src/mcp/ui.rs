@@ -955,6 +955,16 @@ impl Editor {
             }).size(11.5).color(brand_dim()));
         });
 
+        ui.add_space(8.0);
+        setting_row(ui, narrow, if id_lang() { "SFX AI Ambil Kontrol" } else { "AI Takeover SFX" }, |ui| {
+            changed |= toggle_row(ui, &mut self.mcp.settings.ai_sfx, None, touch_sized);
+            ui.label(RichText::new(if id_lang() {
+                "Bunyi shimmer halus \u{201c}sringgg\u{201d} saat AI baru muncul mengambil kontrol."
+            } else {
+                "Soft \u{201c}sringgg\u{201d} shimmer when an AI newly appears and takes control."
+            }).size(11.5).color(brand_dim()));
+        });
+
         ui.add_space(12.0);
         section_divider(ui);
         ui.add_space(12.0);

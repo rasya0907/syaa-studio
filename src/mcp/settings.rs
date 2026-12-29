@@ -260,6 +260,9 @@ pub struct McpSettings {
     /// Live typing effect when an AI writes a script (v13.1, visual only).
     #[serde(default = "default_true")]
     pub typing_fx: bool,
+    /// Soft "sringgg" shimmer when an AI takes control (v13.2).
+    #[serde(default = "default_true")]
+    pub ai_sfx: bool,
 }
 
 fn default_true() -> bool {
@@ -280,6 +283,7 @@ impl Default for McpSettings {
             follow_ai: true,
             edge_vfx: true,
             typing_fx: true,
+            ai_sfx: true,
         }
     }
 }

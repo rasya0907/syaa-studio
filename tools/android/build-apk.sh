@@ -38,6 +38,15 @@ for layer in fg mono; do
     done
 done
 
+# AI profile avatars embedded by src/mcp/presence.rs, same .b64 pattern.
+for ai in qwen deepseek chatgpt gemini muse claude; do
+    avatar="$ROOT/assets/ai/$ai.png"
+    if [ ! -f "$avatar" ] && [ -f "$avatar.b64" ]; then
+        mkdir -p "$ROOT/assets/ai"
+        base64 -d "$avatar.b64" > "$avatar"
+    fi
+done
+
 ABIS=("arm64-v8a")
 OUT_SUFFIX="arm64-v8a"
 PROFILE="release-android"
@@ -47,7 +56,16 @@ LOCKED="--locked"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --arm64)
-            ABIS=("arm64-v8a")
+            # AI profile avatars embedded by src/mcp/presence.rs, same .b64 pattern.
+for ai in qwen deepseek chatgpt gemini muse claude; do
+    avatar="$ROOT/assets/ai/$ai.png"
+    if [ ! -f "$avatar" ] && [ -f "$avatar.b64" ]; then
+        mkdir -p "$ROOT/assets/ai"
+        base64 -d "$avatar.b64" > "$avatar"
+    fi
+done
+
+ABIS=("arm64-v8a")
             OUT_SUFFIX="arm64-v8a"
             ;;
         --arm32|--armeabi-v7a)

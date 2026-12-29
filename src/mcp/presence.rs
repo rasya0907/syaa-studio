@@ -44,11 +44,16 @@ pub struct Presence {
     /// The person touched the screen: following pauses, the person wins.
     follow_paused_until: Option<Instant>,
     /// Dynamic Island morph state (lerped, never snapped).
-    island_w: f32,
-    island_h: f32,
     island_alpha: f32,
     /// Island controls row shown (tap the island to expand, v13.1).
     island_controls: bool,
+    /// Pop-in spring progress 0..1 for the avatar popup (v13.2).
+    island_pop: f32,
+    /// Pill width morph state (v13.2).
+    pill_w: f32,
+    /// Brands seen recently + when, for the takeover SFX (v13.2).
+    sfx_seen: Vec<(String, Instant)>,
+    sfx_last: Option<Instant>,
     /// Edge aurora fade state (v13.1).
     edge_alpha: f32,
     /// Live typing replay for the latest AI script write (v13.1).
@@ -80,7 +85,7 @@ pub fn color_for(name: &str) -> [u8; 3] {
     if n.contains("muse") {
         return [36, 71, 224];
     }
-    if n.contains("claude") {
+    if n.contains("claude") || n.contains("anthropic") {
         return [217, 119, 87];
     }
     if n.contains("gpt") || n.contains("chatgpt") || n.contains("openai") {
@@ -495,14 +500,22 @@ impl crate::app::Editor {
                 Color32::WHITE,
             );
             let pad = Vec2::new(6.0, 2.5);
+            let (brand, _mono, _bc, _bc2) = brand_for(&c.name);
+            let mini = avatar_texture(ctx, &brand);
+            let mini_w = if mini.is_some() { 17.0 } else { 0.0 };
             let mut pill_min = pos + Vec2::new(13.0, 11.0);
-            let pill_size = galley.size() + pad * 2.0;
+            let pill_size = Vec2::new(galley.size().x + pad.x * 2.0 + mini_w, (galley.size().y + pad.y * 2.0).max(19.0));
             pill_min.x = pill_min.x.min(screen.max.x - pill_size.x - 6.0);
             pill_min.y = pill_min.y.min(screen.max.y - pill_size.y - 6.0);
             let pill = Rect::from_min_size(pill_min.max(screen.min + Vec2::splat(4.0)), pill_size);
-            painter.rect_filled(pill, CornerRadius::same(7), col(0.92));
+            painter.rect_filled(pill, CornerRadius::same(9), col(0.92));
+            if let Some(tex) = &mini {
+                let c0 = pill.min + Vec2::new(10.5, pill.height() * 0.5);
+                painter.circle_filled(c0, 7.5, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+                painter.image(tex.id(), Rect::from_center_size(c0, Vec2::splat(15.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            }
             painter.galley(
-                pill.min + pad,
+                pill.min + pad + Vec2::new(mini_w, (pill.height() - galley.size().y) * 0.5 - pad.y),
                 galley,
                 Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
             );
@@ -538,7 +551,7 @@ pub fn brand_for(name: &str) -> (String, &'static str, [u8; 3], [u8; 3]) {
         ("Lina".into(), "L", [34, 197, 94], [20, 184, 166])
     } else if hit(&["muse"]) {
         ("Muse".into(), "M", [36, 71, 224], [96, 165, 250])
-    } else if hit(&["claude"]) {
+    } else if hit(&["claude", "anthropic"]) {
         ("Claude".into(), "C", [217, 119, 87], [251, 191, 36])
     } else if hit(&["chatgpt", "gpt", "openai"]) {
         ("GPT".into(), "G", [16, 163, 127], [45, 212, 191])
@@ -558,12 +571,97 @@ pub fn brand_for(name: &str) -> (String, &'static str, [u8; 3], [u8; 3]) {
     }
 }
 
-/// Profile-image slot per AI brand (v13.1): syaa is collecting avatar
-/// images for Muse/GPT/Claude/Gemini/etc. Map brand -> bundled asset
-/// path here when they arrive; until then None = code-drawn monogram.
-pub fn avatar_asset(_brand: &str) -> Option<&'static str> {
-    None
+/// Bundled profile image per AI brand (v13.2, images supplied by syaa,
+/// circular-cropped 256px PNGs in assets/ai/, snapshot-pushed as .b64
+/// and materialized by tools/android/build-apk.sh). Sume/Lina and
+/// unknown AIs keep the code-drawn monogram until images arrive.
+pub fn avatar_asset(brand: &str) -> Option<&'static [u8]> {
+    Some(match brand {
+        "Qwen" => include_bytes!("../../assets/ai/qwen.png"),
+        "DeepSeek" => include_bytes!("../../assets/ai/deepseek.png"),
+        "GPT" => include_bytes!("../../assets/ai/chatgpt.png"),
+        "Gemini" => include_bytes!("../../assets/ai/gemini.png"),
+        "Muse" => include_bytes!("../../assets/ai/muse.png"),
+        "Claude" => include_bytes!("../../assets/ai/claude.png"),
+        _ => return None,
+    })
 }
+
+/// Decoded avatar texture, cached in egui temp data per brand.
+fn avatar_texture(ctx: &egui::Context, brand: &str) -> Option<egui::TextureHandle> {
+    let bytes = avatar_asset(brand)?;
+    let id = egui::Id::new(("syaa_ai_avatar", brand));
+    if let Some(tex) = ctx.data_mut(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let color = egui::ColorImage::from_rgba_unmultiplied([w, h], img.as_raw());
+    let tex = ctx.load_texture(format!("syaa-ai-avatar-{brand}"), color, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
+}
+
+/// "Sringgg": soft Siri-like shimmer when an AI takes control (v13.2).
+/// Procedural (sine sweep + staggered harmonics, 0.8 s, gentle volume)
+/// through the existing rodio path, same pattern as christmas.rs.
+/// Respects the system output/mute; failures are silent.
+#[cfg(not(target_arch = "wasm32"))]
+fn play_sring_sfx() {
+    let _ = std::thread::Builder::new()
+        .name("syaa-ai-sring".into())
+        .spawn(|| {
+            use std::num::NonZero;
+            const RATE: u32 = 44100;
+            let dur = 0.8f32;
+            let n = (RATE as f32 * dur) as usize;
+            let mut data = Vec::with_capacity(n * 2);
+            // Sparkle notes (Hz, start s, gain): rising shimmer.
+            let notes = [
+                (880.0f32, 0.00f32, 0.50f32),
+                (1318.5, 0.07, 0.42),
+                (1760.0, 0.14, 0.36),
+                (2637.0, 0.22, 0.24),
+                (3520.0, 0.30, 0.14),
+            ];
+            let mut phase = 0.0f32;
+            for i in 0..n {
+                let t = i as f32 / RATE as f32;
+                // Main sweep 660 -> 1320 Hz under the sparkle.
+                let freq = 660.0 * (2.0f32).powf((t / dur).min(1.0));
+                phase += std::f32::consts::TAU * freq / RATE as f32;
+                let mut v = phase.sin() * 0.20;
+                for (f, start, gain) in notes {
+                    if t >= start {
+                        let lt = t - start;
+                        v += (std::f32::consts::TAU * f * lt).sin()
+                            * gain
+                            * (-lt * 7.0).exp();
+                    }
+                }
+                let env = (t / 0.03).min(1.0) * (1.0 - t / dur).powf(1.6);
+                let s = (v * env * 0.32).clamp(-1.0, 1.0);
+                data.push(s);
+                data.push(s);
+            }
+            let buf = rodio::buffer::SamplesBuffer::new(
+                NonZero::new(2).unwrap(),
+                NonZero::new(RATE).unwrap(),
+                data,
+            );
+            let Ok(mut sink) = rodio::DeviceSinkBuilder::open_default_sink() else {
+                return;
+            };
+            sink.log_on_drop(false);
+            let player = rodio::Player::connect_new(sink.mixer());
+            player.set_volume(0.55);
+            player.append(buf);
+            player.sleep_until_end();
+        });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn play_sring_sfx() {}
 
 /// Live status line for the island, ID/EN.
 fn status_for(tool: &str, label: &str, id_lang: bool) -> String {
@@ -612,11 +710,11 @@ fn status_for(tool: &str, label: &str, id_lang: bool) -> String {
 }
 
 impl crate::app::Editor {
-    /// Siri/Dynamic Island popup at the top centre: who is connected,
-    /// their brand avatar, and what they are doing right now. Morphs
-    /// small (idle) <-> wide (acting), glass, glow + aurora shimmer,
-    /// fades out when no AI is present. Only its two small buttons take
-    /// touches; the rest is paint.
+    /// AI takeover popup (v13.2 layout per syaa): round profile avatar
+    /// on top (real brand image, glow ring, online dot), status pill
+    /// below it with the AI name + what it is doing. Pops in with a
+    /// spring scale + fade, pill morphs width with its text, fades and
+    /// shrinks away when no AI is present. Tap toggles Ikuti/Stop.
     fn mcp_presence_island(&mut self, ctx: &egui::Context, dt: f32) {
         let id_lang = rustudio_core::i18n::language_id() != "en";
         let screen = ctx.content_rect();
@@ -640,33 +738,53 @@ impl crate::app::Editor {
             .collect();
         rows.sort_by(|a, b| a.5.partial_cmp(&b.5).unwrap_or(std::cmp::Ordering::Equal));
         let total = rows.len();
+
+        // Takeover SFX: a brand that was absent >20 s and is now active
+        // plays one soft shimmer; global 10 s cooldown, setting-gated.
+        {
+            let p = &mut self.mcp.presence;
+            let mut ring = false;
+            for r in &rows {
+                let seen = p.sfx_seen.iter().find(|(b, _)| *b == r.0).map(|(_, t)| *t);
+                if r.5 < 6.0 && seen.is_none_or(|t| t.elapsed().as_secs_f32() > 20.0) {
+                    ring = true;
+                }
+            }
+            for r in &rows {
+                if let Some(e) = p.sfx_seen.iter_mut().find(|(b, _)| *b == r.0) {
+                    e.1 = Instant::now();
+                } else {
+                    p.sfx_seen.push((r.0.clone(), Instant::now()));
+                }
+            }
+            p.sfx_seen.retain(|(_, t)| t.elapsed().as_secs_f32() < 60.0);
+            if ring
+                && self.mcp.settings.ai_sfx
+                && p.sfx_last.is_none_or(|t| t.elapsed().as_secs_f32() > 10.0)
+            {
+                p.sfx_last = Some(Instant::now());
+                play_sring_sfx();
+            }
+        }
+
         rows.truncate(4);
         let expanded = rows.iter().any(|r| r.5 < 6.0);
         let target_alpha = if total == 0 { 0.0 } else { 1.0 };
         let k = 1.0 - (-dt * 8.0).exp();
         let p = &mut self.mcp.presence;
         p.island_alpha += (target_alpha - p.island_alpha) * k;
+        // Spring-ish pop: overshoot on the way in, shrink on the way out.
+        p.island_pop += (target_alpha - p.island_pop) * (1.0 - (-dt * 10.0).exp());
         if p.island_alpha < 0.02 {
+            p.island_pop = 0.0;
             return;
         }
-        let controls = expanded && self.mcp.presence.island_controls;
-        let max_w = (screen.width() - 24.0).clamp(180.0, 330.0);
-        let target_w = if expanded { max_w } else { 148.0_f32.min(max_w) };
-        let row_h = if expanded { 40.0 } else { 32.0 };
-        let target_h = 10.0 + row_h * rows.len().max(1) as f32 + if controls { 30.0 } else { 0.0 };
-        if p.island_w < 1.0 {
-            p.island_w = target_w * 0.6;
-            p.island_h = target_h * 0.6;
-        }
-        p.island_w += (target_w - p.island_w) * k;
-        p.island_h += (target_h - p.island_h) * k;
-        let (w, h, alpha) = (p.island_w, p.island_h, p.island_alpha);
+        let (alpha, pop) = (p.island_alpha, p.island_pop.clamp(0.0, 1.0));
+        // ease-out-back for the avatar pop.
+        let back = 1.0 + 2.2 * (pop - 1.0).powi(3) + 1.2 * (pop - 1.0).powi(2);
+        let scale = (0.55 + 0.45 * back).max(0.1);
         ctx.request_repaint();
 
-        let island = Rect::from_min_size(
-            Pos2::new(screen.center().x - w * 0.5, screen.min.y + 108.0),
-            Vec2::new(w, h),
-        );
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::new("syaa_ai_island"),
@@ -677,112 +795,126 @@ impl crate::app::Editor {
         let rgba = |c: [u8; 3], a: f32| {
             Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (255.0 * alpha * a) as u8)
         };
-        // Glow pulse ring in the lead AI's colour.
-        let pulse = 0.55 + 0.45 * (time * 2.4).sin();
-        painter.rect_stroke(
-            island.expand(2.5 + pulse * 2.0),
-            CornerRadius::same(20),
-            Stroke::new(2.0, rgba(lead, 0.35 * pulse)),
-            egui::StrokeKind::Outside,
-        );
-        // Glass body following the active theme.
-        let bg = rustudio_engine::theme::bg();
-        painter.rect_filled(
-            island,
-            CornerRadius::same(18),
-            Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (225.0 * alpha) as u8),
-        );
-        // Aurora shimmer: two soft colour blobs drifting inside, clipped.
-        let clip = painter.with_clip_rect(island);
-        for (i, c) in [lead, lead2].into_iter().enumerate() {
-            let fx = 0.5 + 0.38 * (time * 0.35 + i as f32 * 2.1).sin();
-            clip.circle_filled(
-                Pos2::new(island.min.x + island.width() * fx, island.center().y),
-                island.height() * 0.9,
-                rgba(c, 0.16),
-            );
-        }
-        painter.rect_stroke(
-            island,
-            CornerRadius::same(18),
-            Stroke::new(1.0, rgba(lead, 0.55)),
-            egui::StrokeKind::Inside,
-        );
+        let cx = screen.center().x;
+        let top = screen.min.y + 104.0;
+        let lead_r = 24.0 * scale;
+        let avatar_cy = top + lead_r;
 
-        let text_col = rustudio_engine::theme::text();
-        let dim_col = rustudio_engine::theme::text_dim();
-        let fade = |c: Color32| {
-            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (255.0 * alpha) as u8)
-        };
-        for (i, (brand, mono, col, col2, status, age)) in rows.iter().enumerate() {
-            let y = island.min.y + 5.0 + row_h * i as f32;
-            let centre = Pos2::new(island.min.x + 22.0, y + row_h * 0.5);
-            // Brand avatar: two-tone disc + monogram (drawn, no logo asset).
-            painter.circle_filled(centre, 11.0, rgba(*col, 1.0));
-            painter.circle_filled(centre + Vec2::new(4.5, -4.5), 6.5, rgba(*col2, 0.55));
-            painter.text(
-                centre,
-                egui::Align2::CENTER_CENTER,
-                mono,
-                FontId::proportional(10.5),
-                Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
-            );
-            // Live dot.
-            let dot_a = if *age < 6.0 { 0.6 + 0.4 * (time * 3.0).sin() } else { 0.35 };
-            painter.circle_filled(
-                centre + Vec2::new(8.0, 8.0),
-                2.8,
-                rgba([52, 199, 89], dot_a),
-            );
-            painter.text(
-                Pos2::new(island.min.x + 40.0, y + 3.0),
-                egui::Align2::LEFT_TOP,
-                brand,
-                FontId::proportional(12.0),
-                fade(text_col),
-            );
-            if expanded {
-                let mut s: String = status.chars().take(36).collect();
-                if total > 4 && i == 3 {
-                    s = format!("{s}  (+{})", total - 4);
-                }
+        // Avatars row: lead centred and biggest, others beside it.
+        let n = rows.len().max(1);
+        for (i, (brand, mono, col, col2, _status, age)) in rows.iter().enumerate() {
+            let (r, dx) = if i == 0 {
+                (lead_r, 0.0)
+            } else {
+                let side = if i % 2 == 1 { 1.0 } else { -1.0 };
+                let step = ((i + 1) / 2) as f32;
+                (17.0 * scale, side * (lead_r + 6.0 + step * 38.0 * scale - 19.0 * scale))
+            };
+            let centre = Pos2::new(cx + dx, avatar_cy);
+            // Glow ring, breathing in the AI colour.
+            let pulse = 0.55 + 0.45 * (time * 2.4 + i as f32).sin();
+            painter.circle_stroke(centre, r + 2.5 + pulse * 1.8, Stroke::new(2.0, rgba(*col, 0.45 * pulse)));
+            painter.circle_filled(centre, r + 1.5, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            if let Some(tex) = avatar_texture(ctx, brand) {
+                painter.image(
+                    tex.id(),
+                    Rect::from_center_size(centre, Vec2::splat(r * 2.0)),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
+                );
+            } else {
+                painter.circle_filled(centre, r, rgba(*col, 1.0));
+                painter.circle_filled(centre + Vec2::new(r * 0.4, -r * 0.4), r * 0.55, rgba(*col2, 0.55));
                 painter.text(
-                    Pos2::new(island.min.x + 40.0, y + 19.0),
-                    egui::Align2::LEFT_TOP,
-                    s,
-                    FontId::proportional(10.5),
-                    fade(dim_col),
+                    centre,
+                    egui::Align2::CENTER_CENTER,
+                    mono,
+                    FontId::proportional(r * 0.95),
+                    Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
                 );
             }
+            // Online dot.
+            let dot_a = if *age < 6.0 { 0.65 + 0.35 * (time * 3.0).sin() } else { 0.35 };
+            let dot = centre + Vec2::new(r * 0.72, r * 0.72);
+            painter.circle_filled(dot, 5.0 * scale, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8));
+            painter.circle_filled(dot, 3.8 * scale, rgba([52, 199, 89], dot_a));
         }
+        let _ = n;
 
-        // Tap the island to expand/collapse its controls (v13.1).
+        // Status pill below the avatar(s): name + live status, glass,
+        // width morphing smoothly as the text changes.
+        let (brand, status) = rows
+            .first()
+            .map(|r| (r.0.clone(), r.4.clone()))
+            .unwrap_or_default();
+        let mut text = if expanded {
+            let mut st: String = status.chars().take(38).collect();
+            if total > 1 {
+                st = format!("{st}  +{}", total - 1);
+            }
+            format!("{brand} · {st}")
+        } else {
+            brand.clone()
+        };
+        if text.is_empty() {
+            text = "AI".into();
+        }
+        let galley = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
+        let max_w = (screen.width() - 24.0).clamp(160.0, 360.0);
+        let target_w = (galley.size().x + 30.0).clamp(90.0, max_w);
+        let p = &mut self.mcp.presence;
+        if p.pill_w < 1.0 {
+            p.pill_w = target_w * 0.6;
+        }
+        p.pill_w += (target_w - p.pill_w) * (1.0 - (-dt * 10.0).exp());
+        let pill_w = p.pill_w;
+        let pill_h = 30.0;
+        let pill_y = avatar_cy + lead_r + 8.0 - (1.0 - pop) * 10.0;
+        let pill = Rect::from_min_size(Pos2::new(cx - pill_w * 0.5, pill_y), Vec2::new(pill_w, pill_h));
+        // Soft shadow + glass body + aurora + stroke.
+        painter.rect_filled(pill.translate(Vec2::new(0.0, 3.0)), CornerRadius::same(15), Color32::from_rgba_unmultiplied(0, 0, 0, (60.0 * alpha) as u8));
+        let bg = rustudio_engine::theme::bg();
+        painter.rect_filled(pill, CornerRadius::same(15), Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), (228.0 * alpha) as u8));
+        let clip = painter.with_clip_rect(pill);
+        for (i, c) in [lead, lead2].into_iter().enumerate() {
+            let fx = 0.5 + 0.38 * (time * 0.35 + i as f32 * 2.1).sin();
+            clip.circle_filled(Pos2::new(pill.min.x + pill.width() * fx, pill.center().y), pill.height() * 0.95, rgba(c, 0.16));
+        }
+        painter.rect_stroke(pill, CornerRadius::same(15), Stroke::new(1.0, rgba(lead, 0.55)), egui::StrokeKind::Inside);
+        let text_col = rustudio_engine::theme::text();
+        painter.galley(
+            Pos2::new(pill.center().x - galley.size().x * 0.5, pill.center().y - galley.size().y * 0.5),
+            galley,
+            Color32::from_rgba_unmultiplied(text_col.r(), text_col.g(), text_col.b(), (255.0 * alpha) as u8),
+        );
+
+        // Tap avatar/pill to expand/collapse controls.
+        let controls = expanded && self.mcp.presence.island_controls;
+        let hit = Rect::from_min_max(
+            Pos2::new(cx - pill_w.max(lead_r * 2.0) * 0.5, top),
+            Pos2::new(cx + pill_w.max(lead_r * 2.0) * 0.5, pill.max.y),
+        );
         let tap = egui::Area::new(egui::Id::new("syaa_ai_island_tap"))
             .order(egui::Order::Foreground)
-            .fixed_pos(island.min)
+            .fixed_pos(hit.min)
             .show(ctx, |ui| {
-                ui.allocate_exact_size(
-                    Vec2::new(island.width(), (island.height() - if controls { 30.0 } else { 0.0 }).max(1.0)),
-                    egui::Sense::click(),
-                )
-                .clicked()
+                ui.allocate_exact_size(hit.size(), egui::Sense::click()).clicked()
             })
             .inner;
         if tap {
             self.mcp.presence.island_controls = !self.mcp.presence.island_controls;
         }
         if controls {
-            // Small controls: follow toggle + Stop (pauses following only;
-            // disconnect/revoke stays in the MCP panel, with its confirms).
             let follow = self.mcp.settings.follow_ai;
             let mut toggle = false;
             let mut stop = false;
-            let btn_y = island.max.y - 27.0;
+            let btn_y = pill.max.y + 8.0;
+            let area = Rect::from_min_size(Pos2::new(cx - 82.0, btn_y), Vec2::new(164.0, 26.0));
             egui::Area::new(egui::Id::new("syaa_ai_island_buttons"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(island.min)
+                .fixed_pos(area.min)
                 .show(ctx, |ui| {
-                    ui.allocate_exact_size(island.size(), egui::Sense::hover());
+                    ui.allocate_exact_size(area.size(), egui::Sense::hover());
                     let follow_label = if id_lang {
                         if follow { "Ikuti AI: Nyala" } else { "Ikuti AI: Mati" }
                     } else if follow {
@@ -790,29 +922,12 @@ impl crate::app::Editor {
                     } else {
                         "Follow AI: Off"
                     };
-                    let r1 = Rect::from_min_size(
-                        Pos2::new(island.max.x - 168.0, btn_y),
-                        Vec2::new(104.0, 22.0),
-                    );
-                    if ui
-                        .put(r1, egui::Button::new(egui::RichText::new(follow_label).size(11.5)).corner_radius(9))
-                        .clicked()
-                    {
+                    let r1 = Rect::from_min_size(Pos2::new(cx - 82.0, btn_y), Vec2::new(104.0, 24.0));
+                    if ui.put(r1, egui::Button::new(egui::RichText::new(follow_label).size(11.5)).corner_radius(11)).clicked() {
                         toggle = true;
                     }
-                    let r2 = Rect::from_min_size(
-                        Pos2::new(island.max.x - 58.0, btn_y),
-                        Vec2::new(50.0, 22.0),
-                    );
-                    if ui
-                        .put(r2, egui::Button::new(egui::RichText::new("Stop").size(11.5)).corner_radius(9))
-                        .on_hover_text(if id_lang {
-                            "Pause kamera mengikuti AI (tidak memutus koneksi)"
-                        } else {
-                            "Pause camera following (does not disconnect)"
-                        })
-                        .clicked()
-                    {
+                    let r2 = Rect::from_min_size(Pos2::new(cx + 28.0, btn_y), Vec2::new(54.0, 24.0));
+                    if ui.put(r2, egui::Button::new(egui::RichText::new("Stop").size(11.5)).corner_radius(11)).clicked() {
                         stop = true;
                     }
                 });
