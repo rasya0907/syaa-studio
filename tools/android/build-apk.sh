@@ -289,4 +289,9 @@ FINAL_APK="$OUT/syaa-studio-${VERSION}-${OUT_SUFFIX}.apk"
 
 "$BUILD_TOOLS/apksigner" verify "$FINAL_APK"
 
+# The upstream Android workflow (which this fork cannot edit via the GitHub
+# App, it lacks the workflows permission) verifies/uploads rustudio-*.apk,
+# so leave an alias copy under that name too.
+cp "$FINAL_APK" "$OUT/rustudio-${VERSION}-${OUT_SUFFIX}.apk"
+
 echo "$FINAL_APK"
