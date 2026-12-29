@@ -1812,8 +1812,9 @@ fn glass_frame(margin: Margin, rounding: u8, opacity: f32) -> Frame {
 /// Accent-tinted panel border: the Syaa Hub royal-blue edge that separates
 /// Syaa Studio chrome from upstream's neutral glass.
 fn brand_border() -> Stroke {
-    let a = theme::accent();
-    Stroke::new(1.0, Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 110))
+    // v11: quiet divider (theme divider tinted toward accent), never a
+    // saturated full-height accent line around drawers/panels.
+    Stroke::new(1.0, theme::divider().lerp_to_gamma(theme::accent(), 0.25))
 }
 
 /// Syaa Studio brand surface (same language as the v4 start page): deep
@@ -11772,6 +11773,8 @@ impl Editor {
                 [search_w, 26.0],
                 egui::TextEdit::singleline(&mut self.mobile_ui.scripts_search)
                     .id(egui::Id::new("mobile_scripts_search"))
+                    .margin(egui::Margin::symmetric(10, 0))
+                    .vertical_align(egui::Align::Center)
                     .hint_text("Search scripts or path…"),
             );
             if has_query && icon_pill(ui, "x", 24.0, false, theme::text_dim(), "Clear search").clicked() {
@@ -13127,24 +13130,28 @@ impl Editor {
                                             && self.game.doc.kind
                                                 == rustudio_core::doc::DocKind::Place;
                                         section_hdr(ui, "FILE");
+                                        // Leaving the place for the Start Page
+                                        // stays available mid-playtest (the
+                                        // close action stops it first), unlike
+                                        // the edit-only tiles below.
+                                        if menu_tile(ui, inner_w, th, "home", rustudio_core::i18n::tr("exit_place")) {
+                                            action = Some("close_place");
+                                            close = true;
+                                        }
                                         ui.add_enabled_ui(edit, |ui| {
                                             ui.horizontal(|ui| {
                                                 ui.spacing_mut().item_spacing.x = gap;
-                                                if menu_tile(ui, col_w, th, "home", "Start Page") {
-                                                    action = Some("close_place");
-                                                    close = true;
-                                                }
                                                 if menu_tile(ui, col_w, th, "file-plus", "New Place") {
                                                     action = Some("new");
+                                                    close = true;
+                                                }
+                                                if menu_tile(ui, col_w, th, "folder-open", "Open File…") {
+                                                    action = Some("open");
                                                     close = true;
                                                 }
                                             });
                                             ui.horizontal(|ui| {
                                                 ui.spacing_mut().item_spacing.x = gap;
-                                                if menu_tile(ui, col_w, th, "folder-open", "Open File…") {
-                                                    action = Some("open");
-                                                    close = true;
-                                                }
                                                 #[cfg(target_arch = "wasm32")]
                                                 if menu_tile(ui, col_w, th, "building-castle", "Castle Template") {
                                                     if let Some(castle) = rustudio_core::assets::read_studio_file("templates/castle.rbxl") {
@@ -13158,10 +13165,7 @@ impl Editor {
                                                     action = Some("open_roblox");
                                                     close = true;
                                                 }
-                                            });
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = gap;
-                                                if menu_tile(ui, inner_w, th, "file-plus", "Import File / Animation…") {
+                                                if menu_tile(ui, col_w, th, "file-plus", "Import File / Animation…") {
                                                     action = Some("import_model");
                                                     close = true;
                                                 }

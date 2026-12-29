@@ -655,6 +655,8 @@ fn ensure_assistant_ime_output(ctx: &egui::Context, rect: Rect, clip: Rect) {
         }
     });
 }
+fn id_lang() -> bool { rustudio_core::i18n::language_id() != "en" }
+fn tr_id<'a>(id: &'a str, en: &'a str) -> &'a str { if id_lang() { id } else { en } }
 #[inline]
 fn canvas_bg() -> Color32 { theme::panel() }
 #[inline] fn border_subtle() -> Color32 { theme::divider() }
@@ -774,7 +776,8 @@ impl Editor {
         let panel_rect = ui.available_rect_before_wrap();
         self.ui_rects.insert("assistant.panel", panel_rect);
         ui.set_max_width(panel_rect.width().max(80.0));
-        ui.painter().rect_filled(panel_rect, 0.0, canvas_bg());
+        ui.painter().rect_filled(panel_rect, CornerRadius::same(14), canvas_bg());
+        ui.set_clip_rect(panel_rect);
 
         let mut send_prompt: Option<String> = None;
         let mut retry_user_msg: Option<usize> = None;
@@ -831,11 +834,11 @@ impl Editor {
                             .color(text_muted()),
                     );
                     ui.add_space(14.0);
-                    if pill_button(ui, "Sign in to Roblox", theme::accent(), theme::text_on(theme::accent())).clicked() {
+                    if pill_button(ui, tr_id("Masuk ke Roblox", "Sign in to Roblox"), theme::accent(), theme::text_on(theme::accent())).clicked() {
                         self.game.account.open = true;
                     }
                     ui.add_space(8.0);
-                    if pill_button(ui, "Use your own API key", pill_bg(), text_bright()).clicked() {
+                    if pill_button(ui, tr_id("Pakai API key sendiri", "Use your own API key"), pill_bg(), text_bright()).clicked() {
                         self.assistant.settings_open = true;
                     }
                 });
@@ -1431,6 +1434,8 @@ impl Editor {
     fn assistant_header_ui(&mut self, ui: &mut egui::Ui) {
         let full_w = ui.available_width();
         let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(full_w, 40.0), Sense::hover());
+        // Opaque sticky header: scroll content never shows through/over it.
+        ui.painter().rect_filled(bar_rect, CornerRadius { nw: 14, ne: 14, sw: 0, se: 0 }, canvas_bg());
         ui.painter().line_segment(
             [
                 Pos2::new(bar_rect.min.x, bar_rect.max.y),
@@ -1451,7 +1456,7 @@ impl Editor {
             .assistant
             .active_thread()
             .map(|t| t.title.clone())
-            .unwrap_or_else(|| "New chat".into());
+            .unwrap_or_else(|| tr_id("Chat baru", "New chat").into());
 
         // Left: "New chat ▾" thread picker button
         let title_galley = layout_ellipsized_single_line(
@@ -1494,7 +1499,7 @@ impl Editor {
             .show(|ui| {
                 const W: f32 = 220.0;
                 ui.set_width(W);
-                if menu_row_btn(ui, W, "plus", "New chat", false) {
+                if menu_row_btn(ui, W, "plus", tr_id("Chat baru", "New chat"), false) {
                     create_new = true;
                     ui.close();
                 }
@@ -1508,7 +1513,7 @@ impl Editor {
                         let label = if *msg_cnt > 0 {
                             truncate_label(title, 22)
                         } else {
-                            "New chat".into()
+                            tr_id("Chat baru", "New chat").into()
                         };
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(W - 26.0, 26.0), Sense::click());
                         if selected || resp.hovered() {
@@ -1735,7 +1740,7 @@ impl Editor {
                 open_generator = true;
             }
             ui.add_space(2.0);
-            if icon_btn(ui, "edit", 15.0, 26.0, text_muted(), "New chat").clicked() {
+            if icon_btn(ui, "edit", 15.0, 26.0, text_muted(), tr_id("Chat baru", "New chat")).clicked() {
                 create_new = true;
             }
         });
@@ -1790,22 +1795,24 @@ impl Editor {
         let has_lower_inference = self.assistant.byok.has_lower_inference_provider();
 
         egui::ScrollArea::vertical()
+            .id_salt("assistant_settings_scroll")
+            .max_height(ui.available_height().max(80.0))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 Frame::new()
-                    .inner_margin(Margin::symmetric(14, 12))
+                    .inner_margin(Margin { left: 14, right: 14, top: 12, bottom: 28 })
                     .show(ui, |ui| {
                         let w = ui.available_width().max(180.0);
                         ui.set_width(w);
 
                         // Sub-header with Back button
                         ui.horizontal(|ui| {
-                            if pill_button(ui, "← Back", pill_bg(), text_bright()).clicked() {
+                            if pill_button(ui, tr_id("← Kembali", "← Back"), pill_bg(), text_bright()).clicked() {
                                 self.assistant.settings_open = false;
                             }
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new("Providers & API keys")
+                                RichText::new(tr_id("Provider & API Key", "Providers & API keys"))
                                     .size(13.5)
                                     .strong()
                                     .color(text_bright()),
@@ -2008,7 +2015,7 @@ impl Editor {
                                         }
                                         ui.add_space(6.0);
                                         ui.label(
-                                            RichText::new("Model ID (auto-filled or manual)")
+                                            RichText::new(tr_id("Model ID (otomatis atau manual)", "Model ID (auto-filled or manual)"))
                                                 .size(10.5)
                                                 .color(text_muted()),
                                         );
@@ -2063,7 +2070,7 @@ impl Editor {
                                     } else if !has_creds {
                                         ui.add_space(4.0);
                                         ui.label(
-                                            RichText::new("Not configured")
+                                            RichText::new(tr_id("Belum dikonfigurasi", "Not configured"))
                                                 .size(10.5)
                                                 .color(text_faint()),
                                         );
@@ -2289,7 +2296,7 @@ impl Editor {
 
                                     ui.add_space(6.0);
                                     ui.label(
-                                        RichText::new("Model ID (auto-filled or manual)")
+                                        RichText::new(tr_id("Model ID (otomatis atau manual)", "Model ID (auto-filled or manual)"))
                                             .size(10.5)
                                             .color(text_muted()),
                                     );

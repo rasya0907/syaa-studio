@@ -62,6 +62,56 @@ fn clipboard_bar_fits(rect: egui::Rect) -> bool {
     rect.min.y + 38.0 <= rect.max.y - 38.0
 }
 
+/// v11.2: one frame radius for the whole script editor column (header,
+/// code canvas, status footer) so no sharp square corners poke out of the
+/// rounded dock frame, in Studio PC and Mobile alike.
+const SCRIPT_FRAME_RADIUS: f32 = 12.0;
+
+/// egui has no rounded clip, so code content (gutter, line highlight,
+/// selection, sticky header, overview ruler) painted inside the canvas
+/// would still fill the square corners. Repaint each corner cut-out —
+/// the part of the corner square outside the quarter circle — in the
+/// surrounding panel colour, which clips the content to the rounded
+/// frame visually. Fan triangulation from the corner point, same
+/// technique as the rounded logo mesh in `icons.rs`.
+fn paint_rounded_corner_masks(p: &egui::Painter, rect: egui::Rect, radius: f32, color: Color32) {
+    let rad = radius
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5)
+        .max(0.0);
+    if rad < 1.0 {
+        return;
+    }
+    // (corner point, arc centre, arc start angle in degrees)
+    let corners = [
+        (rect.left_top(), egui::pos2(rect.min.x + rad, rect.min.y + rad), 180.0f32),
+        (rect.right_top(), egui::pos2(rect.max.x - rad, rect.min.y + rad), 270.0),
+        (rect.right_bottom(), egui::pos2(rect.max.x - rad, rect.max.y - rad), 0.0),
+        (rect.left_bottom(), egui::pos2(rect.min.x + rad, rect.max.y - rad), 90.0),
+    ];
+    let steps = 8u32;
+    for (corner, center, start) in corners {
+        let mut mesh = egui::epaint::Mesh::default();
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: corner,
+            uv: egui::epaint::WHITE_UV,
+            color,
+        });
+        for i in 0..=steps {
+            let a = (start + 90.0 * i as f32 / steps as f32).to_radians();
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: egui::pos2(center.x + rad * a.cos(), center.y + rad * a.sin()),
+                uv: egui::epaint::WHITE_UV,
+                color,
+            });
+        }
+        for i in 1..=steps {
+            mesh.indices.extend_from_slice(&[0, i, i + 1]);
+        }
+        p.add(egui::Shape::mesh(mesh));
+    }
+}
+
 fn should_show_desktop_touch_bar(
     desktop_touch_chrome: bool,
     web_dom_mode: bool,
@@ -3303,6 +3353,7 @@ impl Editor {
             let mut switch_to_builtin = false;
             egui::Frame::new()
                 .fill(theme::panel_dark())
+                .corner_radius(SCRIPT_FRAME_RADIUS)
                 .inner_margin(egui::Margin::symmetric(8, 3))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -4057,7 +4108,11 @@ impl Editor {
                 egui::Sense::hover(),
             );
             let hp = ui.painter_at(hrect);
-            hp.rect_filled(hrect, 0.0, theme::panel_dark());
+            hp.rect_filled(
+                hrect,
+                egui::CornerRadius { nw: SCRIPT_FRAME_RADIUS as u8, ne: SCRIPT_FRAME_RADIUS as u8, sw: 0, se: 0 },
+                theme::panel_dark(),
+            );
             hp.line_segment(
                 [egui::pos2(hrect.min.x, hrect.max.y), egui::pos2(hrect.max.x, hrect.max.y)],
                 egui::Stroke::new(1.0, theme::divider()),
@@ -4115,10 +4170,10 @@ impl Editor {
                     egui::Color32::TRANSPARENT
                 };
                 if fill != egui::Color32::TRANSPARENT {
-                    ui.painter().rect_filled(br, 4.0, fill);
+                    ui.painter().rect_filled(br, 6.0, fill);
                 }
                 if active {
-                    ui.painter().rect_stroke(br, 4.0, egui::Stroke::new(1.0, theme::accent()), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(br, 6.0, egui::Stroke::new(1.0, theme::accent()), egui::StrokeKind::Inside);
                 }
                 let col = if active { theme::accent() } else { theme::text() };
                 rustudio_engine::ti::paint(ui.painter(), br.shrink(4.0), glyph, col);
@@ -4170,7 +4225,7 @@ impl Editor {
                         header_touched = true;
                     }
                     if buf.show_diags || dresp.hovered() {
-                        ui.painter().rect_filled(dr, 4.0, diag_col.gamma_multiply(0.20));
+                        ui.painter().rect_filled(dr, 6.0, diag_col.gamma_multiply(0.20));
                     }
                     rustudio_engine::ti::paint(
                         ui.painter(),
@@ -4284,7 +4339,7 @@ impl Editor {
             egui::pos2(full_avail.min.x, problems_rect.max.y),
             full_avail.max,
         );
-        ui.painter().rect_filled(canvas_rect, 0.0, bg);
+        ui.painter().rect_filled(canvas_rect, SCRIPT_FRAME_RADIUS, bg);
         let ruler_w = if mobile { 15.0 } else { 14.0 };
         let code_rect = egui::Rect::from_min_max(
             canvas_rect.min,
@@ -5437,6 +5492,12 @@ impl Editor {
             }
         }
 
+        // v11.2: clip everything painted inside the code canvas (gutter,
+        // line highlight, selection, sticky header, overview ruler /
+        // scrollbar) to the rounded frame. Floating overlays below are
+        // inset from the corners, so they stay unmasked.
+        paint_rounded_corner_masks(ui.painter(), canvas_rect, SCRIPT_FRAME_RADIUS, theme::panel());
+
         // Floating Top-Right Overlay Pill (diagnostic counts + search + global find + touch select toggle)
         // Hidden when the dedicated script header bar already exposes these controls,
         // or while typing in a tiny landscape mobile viewport.
@@ -5800,7 +5861,11 @@ impl Editor {
         let mut vim_command = None;
         // Sleek bottom status footer (`Ln X, Col Y` · `Outline` · `Tabs: 4` · `N lines` · `Luau`)
         if footer_rect.height() >= 16.0 {
-            ui.painter().rect_filled(footer_rect, 0.0, theme::panel_dark());
+            ui.painter().rect_filled(
+                footer_rect,
+                egui::CornerRadius { nw: 0, ne: 0, sw: SCRIPT_FRAME_RADIUS as u8, se: SCRIPT_FRAME_RADIUS as u8 },
+                theme::panel_dark(),
+            );
             ui.painter().line_segment(
                 [egui::pos2(footer_rect.min.x, footer_rect.min.y), egui::pos2(footer_rect.max.x, footer_rect.min.y)],
                 Stroke::new(1.0, theme::divider()),
@@ -5852,10 +5917,10 @@ impl Editor {
                         egui::vec2(tw + 12.0, 15.0),
                         egui::Sense::hover(),
                     );
-                    ui.painter().rect_filled(br, 3.0, tint.gamma_multiply(0.20));
+                    ui.painter().rect_filled(br, 6.0, tint.gamma_multiply(0.20));
                     ui.painter().rect_stroke(
                         br,
-                        3.0,
+                        6.0,
                         Stroke::new(0.8, tint.gamma_multiply(0.55)),
                         egui::StrokeKind::Inside,
                     );
@@ -5881,7 +5946,7 @@ impl Editor {
                         )
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE)
-                        .corner_radius(3.0),
+                        .corner_radius(6.0),
                     )
                     .on_hover_text(if mobile { "Go to Line" } else { "Go to Line (Ctrl+G)" });
                 if ln_btn.clicked() {
@@ -5949,7 +6014,7 @@ impl Editor {
                                 egui::Button::new(RichText::new(ca_label).size(11.0).color(ca_color))
                                     .fill(Color32::TRANSPARENT)
                                     .stroke(Stroke::NONE)
-                                    .corner_radius(3.0),
+                                    .corner_radius(6.0),
                             )
                             .on_hover_text(hover);
                         if ca_btn.clicked() && ca_signed_in {

@@ -1716,6 +1716,8 @@ impl Editor {
             egui::TextEdit::singleline(&mut self.props.filter)
                 .id(egui::Id::new(PROPS_FILTER_ID))
                 .hint_text(filter_hint)
+                .margin(egui::Margin::symmetric(10, 6))
+                .vertical_align(egui::Align::Center)
                 .desired_width(f32::INFINITY),
         );
         if filter_resp.clicked() || filter_resp.gained_focus() {
