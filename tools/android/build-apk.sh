@@ -162,7 +162,11 @@ if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
     fi
 fi
 VERSION_CODE="${ANDROID_VERSION_CODE:-$(( ${V_MAJ:-0} * 10000000 + ${V_MIN:-0} * 100000 + ${V_PAT:-0} * 1000 + ${BUILD_NUM:-1} ))}"
-echo "==> Android version: $VERSION (versionCode=$VERSION_CODE, build=$BUILD_NUM)"
+# Syaa Studio's own release version, independent of the upstream Cargo
+# version. versionCode above intentionally keeps the old formula (Cargo
+# version + growing build/run number) so install-over stays monotonic.
+APP_VERSION="${SYAA_APP_VERSION:-1.0}"
+echo "==> Android version: $APP_VERSION (upstream $VERSION, versionCode=$VERSION_CODE, build=$BUILD_NUM)"
 
 GIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "")
 export RUSTUDIO_GIT_SHA="$GIT_SHA"
@@ -235,7 +239,7 @@ done
 # 2. Prepare AndroidManifest.xml with version placeholders filled.
 sed \
     -e "s/@VERSION_CODE@/$VERSION_CODE/g" \
-    -e "s/@VERSION_NAME@/$VERSION/g" \
+    -e "s/@VERSION_NAME@/$APP_VERSION/g" \
     "$ROOT/tools/android/AndroidManifest.xml" > "$STAGE/AndroidManifest.xml"
 
 # 3. Stage launcher icons from existing assets/icons/.
@@ -355,7 +359,7 @@ else
     echo "==> Signing with fixed beta keystore (public, beta sideload only)"
 fi
 
-FINAL_APK="$OUT/syaa-studio-${VERSION}-${OUT_SUFFIX}.apk"
+FINAL_APK="$OUT/syaa-studio-${APP_VERSION}-${OUT_SUFFIX}.apk"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
     ${KS_TYPE:+--ks-type "$KS_TYPE"} \
@@ -367,9 +371,12 @@ FINAL_APK="$OUT/syaa-studio-${VERSION}-${OUT_SUFFIX}.apk"
 
 "$BUILD_TOOLS/apksigner" verify "$FINAL_APK"
 
-# The upstream Android workflow (which this fork cannot edit via the GitHub
-# App, it lacks the workflows permission) verifies/uploads rustudio-*.apk,
-# so leave an alias copy under that name too.
+# The workflow currently live on GitHub (not editable via the GitHub App,
+# it lacks the workflows permission) verifies/uploads rustudio-*.apk, so
+# leave an alias copy under that name too. Once the workflow on GitHub is
+# updated to the syaa-studio-*.apk glob (already in the local workflow
+# file), this alias copy can be removed and the artifact will contain only
+# syaa-studio-<version>-<abi>.apk.
 cp "$FINAL_APK" "$OUT/rustudio-${VERSION}-${OUT_SUFFIX}.apk"
 
 echo "$FINAL_APK"
