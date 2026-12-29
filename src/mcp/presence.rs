@@ -896,7 +896,9 @@ impl crate::app::Editor {
     /// once it is wide enough. Status changes crossfade while the
     /// width springs to the new size; idle shrinks back to the orb;
     /// gone shrinks + fades. One shape, interpolated every frame,
-    /// critically-damped springs (~600 ms), no size/position jumps.
+    /// lightly underdamped springs (v16.4, syaa: "pop up kaya
+    /// lentur") so it overshoots a touch and settles elastically,
+    /// never snapping or jittering.
     fn mcp_presence_island(&mut self, ctx: &egui::Context, dt: f32) {
         let id_lang = rustudio_core::i18n::language_id() != "en";
         let screen = ctx.content_rect();
@@ -953,22 +955,27 @@ impl crate::app::Editor {
         // Active = pill with status; present-but-idle = orb only.
         let expanded = rows.iter().any(|r| r.5 < 6.0);
         let target_alpha = if total == 0 { 0.0 } else { 1.0 };
-        // Critically-damped spring (no overshoot), sub-stepped at
-        // <=1/240 s so a dropped frame can never make the morph
-        // jitter or overshoot (explicit Euler at raw dt did both).
-        // omega 8.5 settles in ~600 ms, Siri-smooth.
-        let spring = |x: &mut f32, v: &mut f32, target: f32, omega: f32| {
+        // Lightly underdamped spring (zeta < 1): a small elastic
+        // overshoot, then settle -- lentur, not cartoonish.
+        // Sub-stepped at <=1/240 s so a dropped frame can never
+        // make the morph jitter or blow up (explicit Euler at raw
+        // dt did both); the overshoot is the spring's own, bounded
+        // by zeta, identical at any frame rate.
+        let spring = |x: &mut f32, v: &mut f32, target: f32, omega: f32, zeta: f32| {
             let steps = ((dt / (1.0 / 240.0)).ceil() as u32).clamp(1, 24);
             let hstep = dt / steps as f32;
             for _ in 0..steps {
-                let accel = omega * omega * (target - *x) - 2.0 * omega * *v;
+                let accel = omega * omega * (target - *x) - 2.0 * zeta * omega * *v;
                 *v += accel * hstep;
                 *x += *v * hstep;
             }
         };
         let p = &mut self.mcp.presence;
         p.island_alpha += (target_alpha - p.island_alpha) * (1.0 - (-dt * 4.5).exp());
-        spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 8.0);
+        // Pop: zeta 0.46 overshoots ~19% of the 0->1 travel, which
+        // the 0.70..1.0 scale map turns into a ~1.06 peak scale at
+        // ~330 ms, then one faint counter-swing and settle <1 s.
+        spring(&mut p.island_pop, &mut p.island_pop_vel, target_alpha, 10.5, 0.46);
         if p.island_alpha < 0.02 && target_alpha == 0.0 {
             p.island_pop = 0.0;
             p.island_pop_vel = 0.0;
@@ -979,11 +986,11 @@ impl crate::app::Editor {
             return;
         }
         let alpha = p.island_alpha.clamp(0.0, 1.0);
-        // Soft scale-in from the pop spring; smoothstep, no
-        // ease-out-back overshoot (that read as a bounce, not Siri).
-        let pop = p.island_pop.clamp(0.0, 1.0);
-        let smooth = pop * pop * (3.0 - 2.0 * pop);
-        let scale = 0.70 + 0.30 * smooth;
+        // Elastic scale-in straight from the pop spring: pop is
+        // deliberately NOT clamped/smoothstepped, or the overshoot
+        // (the lentur part) would be flattened away. The clamp is
+        // only a safety rail for pathological dt.
+        let scale = (0.70 + 0.30 * p.island_pop).clamp(0.55, 1.08);
         ctx.request_repaint();
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -1070,8 +1077,14 @@ impl crate::app::Editor {
         if p.island_w < 1.0 {
             p.island_w = FULL_H * 0.70;
         }
-        spring(&mut p.island_w, &mut p.island_w_vel, target_w, 8.5);
-        let w = (p.island_w * scale).clamp(h * 0.70, max_w);
+        // Width: zeta 0.66 overshoots ~6% of the travel -- orb->pill
+        // stretches ~15 pt past the target and eases back, a status
+        // change bounces only ~3 pt, idle shrink squashes a touch
+        // under orb width before settling. Upper clamp leaves room
+        // for that overshoot past max_w; lower clamp keeps the
+        // squash from collapsing the avatar.
+        spring(&mut p.island_w, &mut p.island_w_vel, target_w, 9.0, 0.66);
+        let w = (p.island_w * scale).clamp(h * 0.72, max_w + 18.0);
         // Centre the whole group: extra AI orbs sit right of the
         // pill, so shift the pill left by half their width. cx
         // follows the spring width, so this stays smooth mid-morph.
@@ -1144,8 +1157,13 @@ impl crate::app::Editor {
         painter.rect_stroke(pill, radius, Stroke::new(1.6, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
 
         // Lead avatar: round, left inside the pill (centred as orb).
-        let av_r = (h * 0.5 - 4.0).max(8.0);
-        let av_c = Pos2::new(pill.min.x + h * 0.5, cy);
+        // During the idle-shrink squash w < h briefly; size/centre
+        // the avatar from the narrower dimension so it squashes
+        // with the pill instead of poking out of it. At rest w >= h
+        // and this is the usual O54.
+        let orb_d = w.min(h);
+        let av_r = (orb_d * 0.5 - 4.0).max(8.0);
+        let av_c = Pos2::new(pill.min.x + orb_d * 0.5, cy);
         if let Some((brand0, mono, col, col2, _st, age)) = rows.first() {
             painter.circle_stroke(av_c, av_r + 2.5 + pulse * 1.8, Stroke::new(2.4, rgba(*col, 0.50 * pulse)));
             // Solid backing so the logo never looks washed out.
