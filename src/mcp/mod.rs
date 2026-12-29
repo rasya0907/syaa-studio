@@ -283,6 +283,9 @@ pub(crate) enum Op {
         /// `frame_shot`: the editor camera was put somewhere for it.
         aimed: bool,
         readback: Option<Receiver<Result<(u32, u32, Vec<u8>), String>>>,
+        /// JPEG encode/resize/base64 running on a worker thread (not the
+        /// UI thread); the thumbnail rides along for the screenshot FX.
+        encode: Option<Receiver<(ToolResult, Option<(u32, u32, Vec<u8>)>)>>,
     },
     /// `shot_path`: one frame per camera pose into `dir`; `next` is the pose
     /// on screen, saved once two frames are drawn after `after`.
@@ -353,6 +356,10 @@ pub struct Mcp {
     /// AI live cursors (v13 presence overlay).
     pub presence: presence::Presence,
     pub(crate) pending: Vec<Pending>,
+    /// Calls received but not yet run: mcp_tick runs a bounded slice per
+    /// frame (see TICK_BUDGET) so a burst of heavy calls from an AI cannot
+    /// monopolise the UI thread past Android's ANR threshold.
+    pub(crate) queued: VecDeque<Job>,
     /// Calls waiting for the person: (job, activity id, asked at).
     pub(crate) confirm: VecDeque<(Job, u64, Instant)>,
     pub panel_open: bool,
@@ -402,6 +409,7 @@ impl Default for Mcp {
             activity: VecDeque::new(),
             presence: presence::Presence::default(),
             pending: Vec::new(),
+            queued: VecDeque::new(),
             confirm: VecDeque::new(),
             panel_open: false,
             account_rx: None,
@@ -523,7 +531,7 @@ impl Mcp {
     /// True when MCP has an active transport or pending work that should keep
     /// being serviced while the window is hidden or Android is suspended.
     pub fn is_background_active(&self) -> bool {
-        if self.wanted() || !self.pending.is_empty() || !self.confirm.is_empty() {
+        if self.wanted() || !self.pending.is_empty() || !self.queued.is_empty() || !self.confirm.is_empty() {
             return true;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -540,7 +548,7 @@ impl Mcp {
     /// True when MCP has incoming jobs or in-flight ops that should be ticked
     /// immediately rather than waiting for the idle background poll cadence.
     pub fn has_urgent_work(&self) -> bool {
-        if !self.pending.is_empty() {
+        if !self.pending.is_empty() || !self.queued.is_empty() {
             return true;
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -627,7 +635,7 @@ impl Mcp {
             ReplySink::Web { req_id, rpc_id } => {
                 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
                 if let Some(w) = &self.web {
-                    w.send_tool_result(&req_id, &rpc_id, &r);
+                    w.send_tool_result(&req_id, &rpc_id, r);
                 }
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 let _ = (req_id, rpc_id, r);
@@ -725,6 +733,10 @@ impl Mcp {
         }
         let confirm = std::mem::take(&mut self.confirm);
         for (job, _, _) in confirm {
+            self.deliver_reply(job.reply, ToolResult::error("Syaa Studio's MCP server was turned off"));
+        }
+        let queued = std::mem::take(&mut self.queued);
+        for job in queued {
             self.deliver_reply(job.reply, ToolResult::error("Syaa Studio's MCP server was turned off"));
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
@@ -872,7 +884,23 @@ impl Mcp {
     fn log_start(&mut self, job: &Job) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        let mut args = job.args.to_string();
+        // Serialise through a capped writer: set_source/run_luau args can
+        // be megabytes, and the log only keeps 300 chars. Serialising the
+        // whole value on the UI thread just to clip it is ANR fuel.
+        struct Capped(Vec<u8>);
+        impl std::io::Write for Capped {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                let room = 320usize.saturating_sub(self.0.len());
+                self.0.extend_from_slice(&buf[..room.min(buf.len())]);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut capped = Capped(Vec::new());
+        let _ = serde_json::to_writer(&mut capped, &job.args);
+        let mut args = String::from_utf8_lossy(&capped.0).into_owned();
         clip_text(&mut args, 300);
         self.activity.push_front(Activity {
             id,
@@ -892,7 +920,7 @@ impl Mcp {
     pub(crate) fn log_end(&mut self, id: u64, r: &ToolResult) {
         if let Some(a) = self.activity.iter_mut().find(|a| a.id == id) {
             a.ok = Some(!r.is_error);
-            let mut s = r.summary();
+            let mut s = r.summary_limited(2000);
             clip_text(&mut s, 2000);
             a.result = s;
             a.ms = Some(a.started.elapsed().as_millis());
@@ -906,7 +934,7 @@ impl Mcp {
 
     /// Calls still running or waiting for the person to allow them.
     pub(crate) fn has_work(&self) -> bool {
-        !self.pending.is_empty() || !self.confirm.is_empty()
+        !self.pending.is_empty() || !self.queued.is_empty() || !self.confirm.is_empty()
     }
 }
 
@@ -979,16 +1007,24 @@ impl crate::app::Editor {
         if !any_transport {
             return;
         }
-        let mut jobs: Vec<Job> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(s) = &self.mcp.server {
-            jobs.extend(s.jobs.try_iter());
+            self.mcp.queued.extend(s.jobs.try_iter());
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         if let Some(w) = &mut self.mcp.web {
-            jobs.extend(w.drain_jobs());
+            self.mcp.queued.extend(w.drain_jobs());
         }
-        for job in jobs {
+        // ANR guard: tools run on the UI thread, so a burst of heavy calls
+        // (get_tree/grep/list_scripts/screenshot on a large Live place,
+        // while Play is also stepping) must not all land in one frame.
+        // Run at least one call so progress is guaranteed, then stop when
+        // this tick's budget is spent; the rest run next frame. A single
+        // call is additionally bounded inside exec.rs (scan budgets,
+        // capped pages, async screenshot encode).
+        const TICK_BUDGET: Duration = Duration::from_millis(8);
+        let tick_start = Instant::now();
+        while let Some(job) = self.mcp.queued.pop_front() {
             let act = self.mcp.log_start(&job);
             match self.mcp_gate(&job) {
                 Err(e) => self.mcp_finish(job.reply, act, ToolResult::error(e)),
@@ -998,14 +1034,31 @@ impl crate::app::Editor {
                 }
                 Ok(false) => self.mcp_run(ctx, job, act),
             }
+            if tick_start.elapsed() >= TICK_BUDGET {
+                break;
+            }
+        }
+        if !self.mcp.queued.is_empty() {
+            ctx.request_repaint();
         }
         // Calls the person didn't answer in time.
         while self.mcp.confirm.front().is_some_and(|(_, _, at)| at.elapsed() > CONFIRM_TIMEOUT) {
             let (job, act, _) = self.mcp.confirm.pop_front().unwrap();
             self.mcp_finish(job.reply, act, ToolResult::error("Nobody allowed this call in Syaa Studio within 2 minutes (the MCP panel asks the person to allow writes)."));
         }
+        // Polling shares the tick budget: one heavy poll (profile report,
+        // import paste, screenshot finish) must not stack with the calls
+        // above in the same frame. At least one op is always polled, and
+        // unpolled ops keep their order for the next frame; deadlines are
+        // still honoured then (a frame late, never lost).
         let pending = std::mem::take(&mut self.mcp.pending);
+        let mut polled = 0usize;
         for mut p in pending {
+            if polled > 0 && tick_start.elapsed() >= TICK_BUDGET {
+                self.mcp.pending.push(p);
+                continue;
+            }
+            polled += 1;
             match self.mcp_poll(&mut p.op, ctx) {
                 Some(r) => self.mcp_finish(p.reply, p.act, r),
                 None if Instant::now() > p.deadline => {

@@ -122,6 +122,7 @@ impl Editor {
                     after: self.mcp_views_asked(),
                     aimed: false,
                     readback: None,
+                    encode: None,
                 },
                 Duration::from_secs(40),
             )),
@@ -175,6 +176,7 @@ impl Editor {
                         after: self.mcp_views_asked(),
                         aimed: true,
                         readback: None,
+                        encode: None,
                     },
                     Duration::from_secs(40),
                 ))
@@ -352,7 +354,7 @@ impl Editor {
             "loading": self.place_loading(),
             "unsaved_changes": doc.dirty(),
             "can_undo": doc.can_undo(),
-            "instances": doc.dom.descendants().count(),
+            "instances": doc.dom.len().saturating_sub(1),
             "game_name": doc.dom.get_by_ref(doc.dom.root_ref()).map(|i| i.name.clone()),
             "mcp": { "url": self.mcp.url(), "groups": groups, "confirm": self.mcp.settings.confirm.key(), "permissions": permissions },
             "presence": {
@@ -378,7 +380,7 @@ impl Editor {
             class: s(a, "class"),
             name: s(a, "name").map(String::from),
             offset: num(a, "offset").map_or(0, |o| o.max(0.0) as usize),
-            limit: num(a, "limit").map_or(200, |l| l.clamp(1.0, 2000.0) as usize),
+            limit: num(a, "limit").map_or(200, |l| l.clamp(1.0, 500.0) as usize),
         };
         if let Some(c) = q.class {
             if !class_exists(c) {
@@ -712,32 +714,83 @@ impl Editor {
 
     fn mcp_grep(&self, a: &J) -> R<ToolResult> {
         let pattern = req(a, "pattern")?;
-        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 2000.0) as usize);
+        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 500.0) as usize);
+        let offset = num(a, "offset").map_or(0, |o| o.max(0.0) as usize);
+        let root = self.mcp_resolve(s(a, "path").unwrap_or("game"))?;
         let doc = &self.game.doc;
+        // ANR guard: this runs on the UI thread. A whole-place grep over a
+        // large Live place (megabytes of Source) is budgeted by time and
+        // scanned bytes; when the budget runs out the result says so and
+        // gives next_offset (script containers scanned) to resume with,
+        // instead of holding the frame until Android shows ANR. Narrow
+        // with "path" to scan one subtree in a single call.
+        const SCAN_BUDGET: Duration = Duration::from_millis(10);
+        const SCAN_BYTES: usize = 8 << 20;
+        let started = Instant::now();
         let mut hits = Vec::new();
-        let mut total = 0;
-        for inst in doc.dom.descendants() {
+        let mut total = 0usize;
+        let mut containers = 0usize;
+        let mut scanned_bytes = 0usize;
+        let mut truncated = false;
+        let mut stack: Vec<Ref> = vec![root];
+        'walk: while let Some(r) = stack.pop() {
+            let Some(inst) = doc.dom.get_by_ref(r) else { continue };
+            for c in inst.children().iter().rev() {
+                stack.push(*c);
+            }
             if !rustudio_core::doc::is_a(inst.class.as_str(), "LuaSourceContainer") {
                 continue;
             }
-            let Some(Variant::String(src)) = inst.properties.get(&ustr("Source")) else { continue };
-            if !src.contains(pattern) {
+            containers += 1;
+            if containers <= offset {
                 continue;
             }
-            let p = tree::path(doc, inst.referent());
-            for (n, l) in src.lines().enumerate() {
-                if l.contains(pattern) {
-                    total += 1;
-                    if hits.len() < limit {
-                        let mut t = l.trim().to_string();
-                        clip_text(&mut t, 200);
-                        hits.push(format!("{p}:{}: {t}", n + 1));
+            let Some(Variant::String(src)) = inst.properties.get(&ustr("Source")) else { continue };
+            scanned_bytes += src.len();
+            if src.contains(pattern) {
+                let p = tree::path(doc, r);
+                for (n, l) in src.lines().enumerate() {
+                    if l.contains(pattern) {
+                        total += 1;
+                        if hits.len() < limit {
+                            let mut t = l.trim().to_string();
+                            clip_text(&mut t, 200);
+                            hits.push(format!("{p}:{}: {t}", n + 1));
+                        }
                     }
                 }
             }
+            if hits.len() >= limit && total > hits.len() {
+                truncated = true;
+                break 'walk;
+            }
+            if containers % 32 == 0
+                && (scanned_bytes >= SCAN_BYTES || started.elapsed() >= SCAN_BUDGET)
+                && !stack.is_empty()
+            {
+                truncated = true;
+                break 'walk;
+            }
         }
-        let more = if total > hits.len() { format!("\n… {} more matches (raise limit)", total - hits.len()) } else { String::new() };
-        Ok(ToolResult::text(if hits.is_empty() { format!("No script contains {pattern:?}") } else { hits.join("\n") + &more }))
+        let mut out = if hits.is_empty() {
+            if truncated {
+                format!("No match in the scripts scanned so far for {pattern:?}")
+            } else {
+                format!("No script contains {pattern:?}")
+            }
+        } else {
+            hits.join("\n")
+        };
+        if total > hits.len() {
+            out += &format!("\n… {} more matches in the scanned scripts (raise limit)", total - hits.len());
+        }
+        if truncated {
+            out += &format!(
+                "\n… scan truncated to protect the UI frame ({} script containers scanned, {} source bytes); resume with offset={} or narrow with \"path\"",
+                containers, scanned_bytes, containers
+            );
+        }
+        Ok(ToolResult::text(out))
     }
 
     /// Every Script / LocalScript / ModuleScript under a path (itself
@@ -747,7 +800,7 @@ impl Editor {
     fn mcp_list_scripts(&self, a: &J) -> R<ToolResult> {
         let root = self.mcp_resolve(s(a, "path").unwrap_or("game"))?;
         let offset = num(a, "offset").map_or(0, |o| o.max(0.0) as usize);
-        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 2000.0) as usize);
+        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 500.0) as usize);
         let doc = &self.game.doc;
         let mut total = 0usize;
         let mut total_lines = 0usize;
@@ -757,7 +810,14 @@ impl Editor {
             let Some(inst) = doc.dom.get_by_ref(r) else { continue };
             if matches!(inst.class.as_str(), "Script" | "LocalScript" | "ModuleScript") {
                 let (lines, bytes) = match inst.properties.get(&ustr("Source")) {
-                    Some(Variant::String(src)) => (src.lines().count(), src.len()),
+                    // Byte scan, not lines(): same count for \n-terminated
+                    // sources, far cheaper over megabytes of code on the
+                    // UI thread.
+                    Some(Variant::String(src)) => (
+                        src.as_bytes().iter().filter(|b| **b == b'\n').count()
+                            + usize::from(!src.is_empty() && !src.ends_with('\n')),
+                        src.len(),
+                    ),
                     _ => (0, 0),
                 };
                 if total >= offset && items.len() < limit {
@@ -789,7 +849,7 @@ impl Editor {
 
     fn mcp_read_output(&self, a: &J) -> ToolResult {
         let out = &self.mcp.output;
-        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 5000.0) as usize);
+        let limit = num(a, "limit").map_or(200, |l| l.clamp(1.0, 1000.0) as usize);
         let levels: Option<Vec<String>> = a.get("levels").and_then(|l| l.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect());
         let contains = s(a, "contains").map(str::to_lowercase);
         let since = a.get("since").and_then(|v| v.as_u64());
@@ -1360,13 +1420,36 @@ impl Editor {
                 }
             }
         }
+        // Only GUI services can hold the touch controls: scanning every
+        // descendant of a large place (twice per send_input step, again
+        // in presence) on the UI thread is ANR fuel. Capped as well; on
+        // a miss the caller falls back to the built-in TouchGui layout.
+        let mut visited = 0usize;
         for doc in docs {
-            for inst in doc.dom.descendants() {
-                if names.contains(&inst.name.as_str()) {
-                    if let Some(b) = self.game.gui.layout.get(&inst.referent()) {
-                        if b.size[0] > 4.0 && b.size[1] > 4.0 {
-                            // AbsolutePosition space -> view coordinates.
-                            return Some([b.pos[0] + b.size[0] * 0.5 + l, b.pos[1] + b.size[1] * 0.5 + t]);
+            let root = doc.dom.root_ref();
+            let Some(root_inst) = doc.dom.get_by_ref(root) else { continue };
+            let gui_roots: Vec<Ref> = root_inst
+                .children()
+                .iter()
+                .copied()
+                .filter(|c| {
+                    doc.dom.get_by_ref(*c).is_some_and(|i| {
+                        matches!(i.name.as_str(), "StarterGui" | "CoreGui" | "Players")
+                    })
+                })
+                .collect();
+            for gui_root in gui_roots {
+                for inst in doc.dom.descendants_of(gui_root) {
+                    visited += 1;
+                    if visited > 20_000 {
+                        return None;
+                    }
+                    if names.contains(&inst.name.as_str()) {
+                        if let Some(b) = self.game.gui.layout.get(&inst.referent()) {
+                            if b.size[0] > 4.0 && b.size[1] > 4.0 {
+                                // AbsolutePosition space -> view coordinates.
+                                return Some([b.pos[0] + b.size[0] * 0.5 + l, b.pos[1] + b.size[1] * 0.5 + t]);
+                            }
                         }
                     }
                 }
@@ -2181,8 +2264,8 @@ impl Editor {
                 r.is_error = !ok;
                 Some(r)
             }
-            Op::Shot { save, requested, settled, asked, after, aimed, readback } => {
-                let shot = self.mcp_poll_shot(ctx, save.clone(), requested, settled, *asked, *after, readback);
+            Op::Shot { save, requested, settled, asked, after, aimed, readback, encode } => {
+                let shot = self.mcp_poll_shot(ctx, save.clone(), requested, settled, *asked, *after, readback, encode);
                 shot.map(|r| self.mcp_shot_note(r, *aimed))
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -2650,7 +2733,33 @@ impl Editor {
         asked: Instant,
         after: u64,
         readback: &mut Option<std::sync::mpsc::Receiver<Result<(u32, u32, Vec<u8>), String>>>,
+        encode: &mut Option<std::sync::mpsc::Receiver<(ToolResult, Option<(u32, u32, Vec<u8>)>)>>,
     ) -> Option<ToolResult> {
+        // JPEG encode/resize/base64 finished on its worker thread.
+        if let Some(rx) = encode.as_ref() {
+            return match rx.try_recv() {
+                Ok((result, thumb)) => {
+                    *encode = None;
+                    // Screenshot FX (v17): flash + thumbnail flight on
+                    // the person's screen. Visual only; result untouched.
+                    if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
+                        if let Some((tw, th, trgba)) = thumb {
+                            let client = self.mcp.presence.current_client.clone();
+                            self.mcp.presence.note_screenshot(&client, tw, th, trgba);
+                        }
+                    }
+                    Some(result)
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint();
+                    None
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    *encode = None;
+                    Some(ToolResult::error("Screenshot encode was cancelled; retry."))
+                }
+            };
+        }
         // Never submit GPU readback while iOS or Android is suspended with
         // no surface; the op deadline reports that honestly.
         if self.app_suspended {
@@ -2676,10 +2785,17 @@ impl Editor {
                 ctx.request_repaint();
                 return None;
             }
+            // (the frame's commands are submitted before the copy) Join
+            // the render thread only briefly: while a large place plays,
+            // an unbounded join here can hold the UI thread past
+            // Android's ANR threshold. Defer to the next frame instead;
+            // the op deadline still bounds the whole call honestly.
+            if !rustudio_render::render_thread::wait_timeout(Duration::from_millis(40)) {
+                ctx.request_repaint();
+                return None;
+            }
             *requested = true;
             *settled = ready && !loading && new;
-            // (the frame's commands are submitted before the copy)
-            rustudio_render::render_thread::wait();
             match self.mcp_read_view(|r, rs| r.read_frame_async(rs)) {
                 Some(rx) => {
                     *readback = Some(rx);
@@ -2702,16 +2818,43 @@ impl Editor {
                 *readback = None;
                 #[cfg(target_arch = "wasm32")]
                 let save = None;
-                let (result, thumb) = shot_result(w, h, rgba, save.as_deref(), *settled);
-                // Screenshot FX (v17): flash + thumbnail flight on
-                // the person's screen. Visual only; result untouched.
-                if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
-                    if let Some((tw, th, trgba)) = thumb {
-                        let client = self.mcp.presence.current_client.clone();
-                        self.mcp.presence.note_screenshot(&client, tw, th, trgba);
+                // Encode off the UI thread (resize + JPEG + base64 of a
+                // full frame is real CPU while Play is stepping).
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let settled_now = *settled;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let spawned = std::thread::Builder::new()
+                        .name("rustudio-shot-encode".into())
+                        .spawn(move || {
+                            let _ = tx.send(shot_result(w, h, rgba, save.as_deref(), settled_now));
+                        });
+                    match spawned {
+                        Ok(_) => {
+                            *encode = Some(rx);
+                            ctx.request_repaint();
+                            return None;
+                        }
+                        Err(_) => {
+                            // Thread didn't start and took the pixels with
+                            // it: honest error, never a silent hang.
+                            return Some(ToolResult::error(
+                                "Screenshot encode thread didn't start; retry.",
+                            ));
+                        }
                     }
                 }
-                Some(result)
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let (result, thumb) = shot_result(w, h, rgba, save.as_deref(), *settled);
+                    if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
+                        if let Some((tw, th, trgba)) = thumb {
+                            let client = self.mcp.presence.current_client.clone();
+                            self.mcp.presence.note_screenshot(&client, tw, th, trgba);
+                        }
+                    }
+                    Some(result)
+                }
             }
             Ok(Err(e)) => {
                 *readback = None;

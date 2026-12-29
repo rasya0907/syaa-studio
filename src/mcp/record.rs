@@ -509,10 +509,11 @@ impl Editor {
         }
     }
 
-    /// Asks for a copy of the view in front, as last drawn.
+    /// Asks for a copy of the view in front, as last drawn. The caller
+    /// has already joined the render thread with a bounded wait, so the
+    /// frame's commands are submitted before the copy without an
+    /// unbounded join on the UI thread.
     fn mcp_record_readback(&mut self) -> Option<Readback> {
-        // (the frame's commands are submitted before the copy)
-        rustudio_render::render_thread::wait();
         self.mcp_read_view(|r, rs| r.read_frame_async(rs))
     }
 
@@ -548,6 +549,12 @@ impl Editor {
         let t = rec.started.as_ref().map_or(0.0, |(at, _)| at.elapsed().as_secs_f64());
         let due = t >= rec.plan.due(rec.next) && rec.drawn.count != rec.copied && rec.worker.in_flight() < IN_FLIGHT;
         if due {
+            // Bounded join, as screenshot: defer this frame's copy to the
+            // next tick rather than holding the UI thread while a large
+            // place plays (ANR). The plan's give-up bound still applies.
+            if !rustudio_render::render_thread::wait_timeout(Duration::from_millis(40)) {
+                return None;
+            }
             let Some(readback) = self.mcp_record_readback() else {
                 return Some(ToolResult::error("No rendered 3D view to record (open a place so the 3D view is visible)."));
             };

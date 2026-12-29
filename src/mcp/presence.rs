@@ -128,6 +128,10 @@ pub struct Typing {
     started: Instant,
     duration: f32,
     undo_mark: usize,
+    /// Last partial-source write: typing writes are throttled (see
+    /// mcp_typing_tick) so a large script is not re-cloned into the
+    /// document every frame.
+    last_write: Option<Instant>,
 }
 
 /// Stable colour per AI: the Syaa team keeps its colours (Muse royal
@@ -358,7 +362,9 @@ impl crate::app::Editor {
                         self.open_script.push(r);
                     }
                 } else if let Some((lo, hi)) =
-                    crate::toolbox::insert::aabb(&self.game.doc.dom, &[r])
+                    // Capped: the target may be Workspace in a huge place,
+                    // and this runs twice per tool call on the UI thread.
+                    crate::toolbox::insert::aabb_capped(&self.game.doc.dom, &[r], 6000)
                 {
                     let centre = (lo + hi) * 0.5;
                     if let Some(p2) = self.game.cam.project(vp, centre) {
@@ -1545,6 +1551,7 @@ impl crate::app::Editor {
             started: Instant::now(),
             duration,
             undo_mark,
+            last_write: None,
         });
         self.mcp_typing_write(prefix);
     }
@@ -1557,6 +1564,7 @@ impl crate::app::Editor {
         };
         let partial: String = t.final_source.chars().take(shown_chars).collect();
         t.shown_chars = shown_chars;
+        t.last_write = Some(Instant::now());
         t.expected = partial.clone();
         let r = t.r;
         self.game.doc.set_props(
@@ -1645,7 +1653,15 @@ impl crate::app::Editor {
         let shown = (t.start_chars
             + ((t.total_chars - t.start_chars) as f32 * frac) as usize)
             .min(t.total_chars);
-        if shown != t.shown_chars {
+        // Throttle partial writes to ~20/s: each write clones the partial
+        // source into the document + editor buffer, which for a large
+        // script every frame (60/s) is real UI-thread work stacked on
+        // Play. The caret/cursor below still update every frame, and
+        // finish always writes the exact final source.
+        let write_due = t
+            .last_write
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(50));
+        if shown != t.shown_chars && write_due {
             self.mcp_typing_write(shown);
         }
         let Some(t) = &self.mcp.presence.typing else {

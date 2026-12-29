@@ -360,12 +360,26 @@ fn is_part(class: &str) -> bool {
 
 /// World AABB of the BaseParts under `roots` in `dom`.
 pub fn aabb(dom: &WeakDom, roots: &[Ref]) -> Option<(Vec3, Vec3)> {
+    aabb_capped(dom, roots, usize::MAX)
+}
+
+/// As [`aabb`], visiting at most `max_nodes` instances: for the AI-cursor
+/// presence path, where the target can be Workspace itself in a huge
+/// place and an exact whole-place AABB on the UI thread is ANR fuel.
+/// The result is then the AABB of the visited prefix, good enough to
+/// point a cursor at.
+pub fn aabb_capped(dom: &WeakDom, roots: &[Ref], max_nodes: usize) -> Option<(Vec3, Vec3)> {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
     let mut any = false;
+    let mut visited = 0usize;
     for &r in roots {
         let mut stack = vec![r];
         while let Some(x) = stack.pop() {
+            visited += 1;
+            if visited > max_nodes {
+                return any.then_some((lo, hi));
+            }
             let Some(i) = dom.get_by_ref(x) else { continue };
             stack.extend_from_slice(i.children());
             if !is_part(i.class.as_str()) {

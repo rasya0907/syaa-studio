@@ -330,7 +330,7 @@ impl WebTransport {
         self.inner.borrow_mut().auth_requests.drain(..).collect()
     }
 
-    pub fn send_tool_result(&self, req_id: &str, rpc_id: &J, r: &ToolResult) {
+    pub fn send_tool_result(&self, req_id: &str, rpc_id: &J, r: ToolResult) {
         let response = json!({
             "jsonrpc": "2.0",
             "id": rpc_id,

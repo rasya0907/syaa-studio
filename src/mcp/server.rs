@@ -48,16 +48,30 @@ impl ToolResult {
         ToolResult { content: vec![json!({ "type": "text", "text": t.into() })], is_error: false }
     }
     pub fn json(v: &J) -> Self {
-        Self::text(serde_json::to_string_pretty(v).unwrap_or_default())
+        // Compact, not pretty: this runs on the UI thread, and a large
+        // result (tree/scripts/output page) pretty-printed costs extra
+        // CPU and bytes for indentation no client needs.
+        Self::text(serde_json::to_string(v).unwrap_or_default())
     }
     pub fn error(t: impl Into<String>) -> Self {
         ToolResult { content: vec![json!({ "type": "text", "text": t.into() })], is_error: true }
     }
     /// The first text item (for the activity log).
     pub fn summary(&self) -> String {
+        self.summary_limited(usize::MAX)
+    }
+
+    /// As [`Self::summary`], copying at most `max` bytes: the log only
+    /// keeps a clipped head, so cloning a multi-MB result just to clip
+    /// it on the UI thread is wasted work.
+    pub fn summary_limited(&self, max: usize) -> String {
         self.content
             .iter()
-            .find_map(|c| c.get("text").and_then(|t| t.as_str()).map(String::from))
+            .find_map(|c| {
+                c.get("text").and_then(|t| t.as_str()).map(|t| {
+                    t[..t.floor_char_boundary(max.min(t.len()))].to_string()
+                })
+            })
             .or_else(|| self.content.first().map(|c| format!("[{}]", c["type"].as_str().unwrap_or("?"))))
             .unwrap_or_default()
     }

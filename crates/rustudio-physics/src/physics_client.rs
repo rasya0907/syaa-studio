@@ -59,6 +59,20 @@ struct BroadEntry {
 /// storing only interactive (`CanCollide || CanTouch`) `BasePart`s without
 /// constructing Rapier shapes for distant parts. Automatically tracks streamed
 /// arrivals/departures and client-moved replicated parts.
+/// One deferred broadphase update. Journal marks are expanded into these
+/// and drained a bounded slice per sync (see `sync`), so a replication
+/// burst in a large Live place cannot hold one frame past Android's ANR
+/// threshold. Order is preserved; upserts read current document state,
+/// so a deferred upsert still lands on the latest pose.
+enum BroadWork {
+    Upsert(Ref),
+    Remove(Ref),
+    /// Upsert this instance and queue its children the same way.
+    ExpandUpsert(Ref),
+    /// Remove this instance and queue its children the same way.
+    ExpandRemove(Ref),
+}
+
 #[derive(Default)]
 struct ClientBroadphase {
     doc_id: u64,
@@ -67,6 +81,7 @@ struct ClientBroadphase {
     entries: HashMap<Ref, BroadEntry>,
     grid: HashMap<[i32; 3], Vec<Ref>>,
     oversized: Vec<Ref>,
+    pending: std::collections::VecDeque<BroadWork>,
 }
 
 impl ClientBroadphase {
@@ -215,6 +230,7 @@ impl ClientBroadphase {
         self.entries.clear();
         self.grid.clear();
         self.oversized.clear();
+        self.pending.clear();
         self.doc_id = cd.id;
         self.cursor = cd.journal_end();
         self.initialized = true;
@@ -237,55 +253,75 @@ impl ClientBroadphase {
             self.entries.clear();
             self.grid.clear();
             self.oversized.clear();
+            self.pending.clear();
             self.cursor = cd.journal_end();
             return;
         };
-        let marks: Option<Vec<doc::Mark>> = cd.marks_since(self.cursor).map(|m| m.to_vec());
-        self.cursor = cd.journal_end();
-        let Some(marks) = marks else {
+        // Queue new marks first (cheap: one queue entry per mark, tree
+        // marks expand lazily while draining), then drain a bounded
+        // slice. Previously every mark since the last frame -- including
+        // whole-subtree expansions -- was processed in this one call.
+        if let Some(marks) = cd.marks_since(self.cursor).map(|m| m.to_vec()) {
+            self.cursor = cd.journal_end();
+            for mark in marks {
+                match mark {
+                    doc::Mark::Tree(t) => {
+                        if cd.exists(t) && cd.is_ancestor(ws, t) {
+                            self.pending.push_back(BroadWork::ExpandUpsert(t));
+                        } else if cd.exists(t) {
+                            self.pending.push_back(BroadWork::ExpandRemove(t));
+                        } else {
+                            self.pending.push_back(BroadWork::Remove(t));
+                        }
+                    }
+                    doc::Mark::Prop(r, key)
+                        if matches!(
+                            key.as_str(),
+                            "CFrame" | "Position" | "Orientation" | "Rotation" | "Size" | "CanCollide" | "CanTouch"
+                        ) =>
+                    {
+                        self.pending.push_back(BroadWork::Upsert(r));
+                    }
+                    _ => {}
+                }
+            }
+        } else {
             self.rebuild(cd);
             return;
-        };
-        if marks.is_empty() {
-            return;
         }
-        let mut seen: HashSet<Ref> = HashSet::default();
-        for mark in marks {
-            match mark {
-                doc::Mark::Tree(t) => {
-                    if cd.exists(t) && cd.is_ancestor(ws, t) {
-                        for inst in cd.dom.descendants_of(t) {
-                            let r = inst.referent();
-                            if seen.insert(r) {
-                                self.upsert(cd, ws, r);
-                            }
+        // ~4000 upserts a frame is far above normal replication churn;
+        // a burst drains over the next frames instead of in one.
+        const SYNC_BUDGET: usize = 4000;
+        let mut done = 0usize;
+        while done < SYNC_BUDGET {
+            let Some(work) = self.pending.pop_front() else { break };
+            done += 1;
+            match work {
+                BroadWork::Upsert(r) => self.upsert(cd, ws, r),
+                BroadWork::Remove(r) => self.remove(r),
+                BroadWork::ExpandUpsert(r) => {
+                    self.upsert(cd, ws, r);
+                    if let Some(inst) = cd.dom.get_by_ref(r) {
+                        for c in inst.children() {
+                            self.pending.push_back(BroadWork::ExpandUpsert(*c));
                         }
-                    } else if cd.exists(t) {
-                        for inst in cd.dom.descendants_of(t) {
-                            let r = inst.referent();
-                            if seen.insert(r) {
-                                self.remove(r);
-                            }
-                        }
-                    } else if seen.insert(t) {
-                        self.remove(t);
                     }
                 }
-                doc::Mark::Prop(r, key)
-                    if matches!(
-                        key.as_str(),
-                        "CFrame" | "Position" | "Orientation" | "Rotation" | "Size" | "CanCollide" | "CanTouch"
-                    ) =>
-                {
-                    if seen.insert(r) {
-                        self.upsert(cd, ws, r);
+                BroadWork::ExpandRemove(r) => {
+                    self.remove(r);
+                    if let Some(inst) = cd.dom.get_by_ref(r) {
+                        for c in inst.children() {
+                            self.pending.push_back(BroadWork::ExpandRemove(*c));
+                        }
                     }
                 }
-                _ => {}
             }
         }
         // Compact if mass deletions left many orphaned entries.
-        if self.entries.len() > 1024 && self.entries.len() > cd.dom.len().saturating_mul(2) {
+        if self.pending.is_empty()
+            && self.entries.len() > 1024
+            && self.entries.len() > cd.dom.len().saturating_mul(2)
+        {
             self.rebuild(cd);
         }
     }

@@ -141,6 +141,21 @@ pub fn list(doc: &Document, root: Ref, q: &TreeQuery) -> J {
     let filtered = q.class.is_some() || q.name.is_some();
     let depth = if filtered && q.depth == 0 { 64 } else { q.depth.max(1) };
     let name = q.name.as_ref().map(|n| n.to_lowercase());
+    // Case-insensitive substring without allocating a lowercased copy of
+    // every instance name in a large place (that was one allocation per
+    // instance on the UI thread). ASCII fast path; Unicode falls back.
+    let name_hit = |inst_name: &str, needle: &str| -> bool {
+        if needle.is_empty() {
+            true
+        } else if inst_name.is_ascii() && needle.is_ascii() {
+            inst_name
+                    .as_bytes()
+                    .windows(needle.len())
+                    .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        } else {
+            inst_name.to_lowercase().contains(needle)
+        }
+    };
     let mut total = 0usize;
     let mut items = Vec::new();
     let mut stack: Vec<(Ref, usize)> = doc
@@ -151,7 +166,7 @@ pub fn list(doc: &Document, root: Ref, q: &TreeQuery) -> J {
     while let Some((r, d)) = stack.pop() {
         let Some(inst) = doc.dom.get_by_ref(r) else { continue };
         let class_ok = q.class.is_none_or(|c| rustudio_core::doc::is_a(inst.class.as_str(), c));
-        let name_ok = name.as_ref().is_none_or(|n| inst.name.to_lowercase().contains(n));
+        let name_ok = name.as_ref().is_none_or(|n| name_hit(&inst.name, n));
         if class_ok && name_ok {
             if total >= q.offset && items.len() < q.limit {
                 items.push(json!({

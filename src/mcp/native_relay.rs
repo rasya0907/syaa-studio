@@ -51,6 +51,10 @@ pub struct OAuthClient {
 
 enum OutMsg {
     SendJson(String),
+    /// Serialised on the relay thread, not the UI thread: a large tool
+    /// result (screenshot base64, source page) must not be stringified
+    /// inside a frame.
+    SendValue(J),
     SyncSettings {
         token: String,
         require_token: bool,
@@ -391,6 +395,12 @@ fn relay_worker(
                     }
                     Ok(OutMsg::SendJson(payload)) => {
                         if let Err(e) = ws.send(Message::Text(payload.into())) {
+                            disconnect_reason = format!("send failed: {e}");
+                            break 'connected;
+                        }
+                    }
+                    Ok(OutMsg::SendValue(value)) => {
+                        if let Err(e) = ws.send(Message::Text(value.to_string().into())) {
                             disconnect_reason = format!("send failed: {e}");
                             break 'connected;
                         }
@@ -860,17 +870,19 @@ impl WebTransport {
         self.shared.lock().unwrap().auth_requests.drain(..).collect()
     }
 
-    pub fn send_tool_result(&self, req_id: &str, rpc_id: &J, r: &ToolResult) {
+    pub fn send_tool_result(&self, req_id: &str, rpc_id: &J, r: ToolResult) {
+        // Move the content (no clone) and hand the value to the relay
+        // thread for serialisation; the UI thread only builds the envelope.
         let response = json!({
             "jsonrpc": "2.0",
             "id": rpc_id,
             "result": { "content": r.content, "isError": r.is_error },
         });
-        self.send_json(&json!({
+        let _ = self.tx.send(OutMsg::SendValue(json!({
             "type": "response",
             "id": req_id,
             "response": response,
-        }));
+        })));
     }
 
     pub fn send_auth_decision(&self, auth_id: &str, approved: bool) {
@@ -1060,7 +1072,7 @@ mod tests {
             for job in t.drain_jobs() {
                 assert_eq!(job.tool, "session_info");
                 if let ReplySink::Web { req_id, rpc_id } = job.reply {
-                    t.send_tool_result(&req_id, &rpc_id, &ToolResult::text("ok from ios"));
+                    t.send_tool_result(&req_id, &rpc_id, ToolResult::text("ok from ios"));
                     got_job = true;
                 }
             }

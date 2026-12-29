@@ -204,6 +204,31 @@ pub fn perform(queue: &wgpu::Queue, encoders: Vec<wgpu::CommandEncoder>, after: 
     });
 }
 
+/// Like [`wait`], but gives up after `limit` and returns false, leaving the
+/// jobs running; the caller retries on a later frame. Only the join is
+/// bounded: once idle, held buffers are submitted exactly as in `wait`.
+pub fn wait_timeout(limit: std::time::Duration) -> bool {
+    let sent = SENT.load(Ordering::Acquire);
+    if let Some(t) = (sent > 0).then(|| THREAD.as_ref()).flatten() {
+        let until = rustudio_core::time::Instant::now() + limit;
+        let mut d = t.done.lock().unwrap_or_else(|e| e.into_inner());
+        while d.count < sent {
+            let left = until.saturating_duration_since(rustudio_core::time::Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            d = t
+                .cv
+                .wait_timeout(d, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        drop(d);
+    }
+    wait();
+    true
+}
+
 /// Blocks until everything handed over has been performed ("WaitForRenderThread"),
 /// then submits anything still held (a `finish` no `perform` followed).
 /// A job's panic is raised again here.
