@@ -821,7 +821,7 @@ pub fn live(prop: &str) -> Option<i64> {
 }
 
 pub fn version() -> String {
-    format!("{} (rustudio)", env!("CARGO_PKG_VERSION"))
+    format!("Syaa Studio {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// What a row shows in its value column.
@@ -1124,32 +1124,46 @@ impl Dialog {
             }
         }
 
-        let top = sr.max.y + 6.0;
-        let bottom = full.max.y - 44.0;
+        let top = sr.max.y + 8.0;
+        let bottom = full.max.y - 52.0;
         let list_w = (full.width() * 0.30).clamp(148.0, 260.0).min(full.width() * 0.42).round();
-        let list = Rect::from_min_max(Pos2::new(full.min.x, top), Pos2::new(full.min.x + list_w, bottom));
-        p.rect_filled(list.shrink2(Vec2::new(2.0, 2.0)), 14.0, c::list());
+        // Consistent 10pt dialog padding: the category panel never touches
+        // the dialog edge, and row text sits well inside its pill.
+        let list = Rect::from_min_max(Pos2::new(full.min.x + 10.0, top), Pos2::new(full.min.x + 10.0 + list_w, bottom));
+        p.rect_filled(list, 14.0, c::list());
         for (n, &i) in visible.iter().enumerate() {
             let gap = if n > 0 && visible[0] == RUSTUDIO_PAGE { 9.0 } else { 0.0 };
-            let r = Rect::from_min_size(Pos2::new(list.min.x, list.min.y + n as f32 * LIST_ROW_H + gap), Vec2::new(list_w, LIST_ROW_H));
+            let r = Rect::from_min_size(
+                Pos2::new(list.min.x + 6.0, list.min.y + 6.0 + n as f32 * LIST_ROW_H + gap),
+                Vec2::new(list_w - 12.0, LIST_ROW_H),
+            );
             if n == 1 && gap > 0.0 {
-                p.hline(list.min.x + 4.0..=list.max.x - 4.0, r.min.y - gap / 2.0, egui::Stroke::new(1.0, c::divider()));
+                p.hline(list.min.x + 14.0..=list.max.x - 14.0, r.min.y - gap / 2.0, egui::Stroke::new(1.0, c::divider()));
             }
             let resp = ui.interact(r, egui::Id::new(("studio_settings_page", i)), Sense::click());
             self.hits.push((Hit::Page(i), r));
             if i == self.page {
-                p.rect_filled(r.shrink2(Vec2::new(4.0, 2.0)), 10.0, c::list_sel());
+                p.rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 12.0, c::list_sel());
             } else if resp.hovered() {
-                p.rect_filled(r.shrink2(Vec2::new(4.0, 2.0)), 10.0, c::list_hover());
+                p.rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 12.0, c::list_hover());
             }
-            p.text(Pos2::new(r.min.x + 4.0, r.center().y), egui::Align2::LEFT_CENTER, PAGES[i], FontId::proportional(FONT), c::text());
+            let label = match PAGES[i] {
+                "Selection" => rustudio_core::i18n::tr("page_selection"),
+                "Script Editor" => rustudio_core::i18n::tr("cat_script_editor"),
+                "Diagnostics" => rustudio_core::i18n::tr("cat_diagnostics"),
+                "Network" => rustudio_core::i18n::tr("page_network"),
+                "Physics" => rustudio_core::i18n::tr("cat_physics"),
+                "Rendering" => rustudio_core::i18n::tr("page_rendering"),
+                other => other,
+            };
+            p.text(Pos2::new(r.min.x + 14.0, r.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(FONT), c::text());
             if resp.clicked() && i != self.page {
                 self.page = i;
                 self.editing = None;
             }
         }
 
-        let grid = Rect::from_min_max(Pos2::new(list.max.x + 5.0, top), Pos2::new(full.max.x - 2.0, bottom));
+        let grid = Rect::from_min_max(Pos2::new(list.max.x + 8.0, top), Pos2::new(full.max.x - 10.0, bottom));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(grid).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(grid);
         let mut area = egui::ScrollArea::vertical()
@@ -1168,7 +1182,7 @@ impl Dialog {
             let fill = if resp.hovered() { c::button_hover() } else { c::button() };
             ui.painter().rect(
                 r,
-                10.0,
+                12.0,
                 fill,
                 egui::Stroke::new(1.0, c::divider()),
                 egui::StrokeKind::Inside,
@@ -1176,20 +1190,29 @@ impl Dialog {
             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, text, font.clone(), c::text());
             resp.clicked()
         };
-        let by = full.max.y - 22.0;
-        let rw = ui.fonts_mut(|f| f.layout_no_wrap("Reset all settings".into(), font.clone(), c::text()).size().x) + 10.0;
-        let reset_r = Rect::from_center_size(Pos2::new(full.min.x + 4.0 + rw / 2.0, by), Vec2::new(rw, 24.0));
-        if button(ui, reset_r, "studio_settings_reset", "Reset all settings") {
+        // Footer: 32pt tall touch targets, tiered radius, 10pt dialog
+        // padding, labels follow the UI language (Indonesian default).
+        let by = full.max.y - 26.0;
+        let reset_label = rustudio_core::i18n::tr("reset_all");
+        let import_label = rustudio_core::i18n::tr("import_studio");
+        let close_label = rustudio_core::i18n::tr("close");
+        let measure = |ui: &mut egui::Ui, text: &str| {
+            ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font.clone(), c::text()).size().x) + 28.0
+        };
+        let rw = measure(ui, reset_label);
+        let iw = measure(ui, import_label);
+        let cw = measure(ui, close_label).max(84.0);
+        let reset_r = Rect::from_center_size(Pos2::new(full.min.x + 10.0 + rw / 2.0, by), Vec2::new(rw, 32.0));
+        if button(ui, reset_r, "studio_settings_reset", reset_label) {
             self.confirm_reset = true;
         }
-        let iw = ui.fonts_mut(|f| f.layout_no_wrap("Import from Studio…".into(), font.clone(), c::text()).size().x) + 12.0;
-        let import_r = Rect::from_center_size(Pos2::new(reset_r.max.x + 8.0 + iw / 2.0, by), Vec2::new(iw, 24.0));
-        if button(ui, import_r, "studio_settings_import", "Import from Studio…") {
+        let import_r = Rect::from_center_size(Pos2::new(reset_r.max.x + 8.0 + iw / 2.0, by), Vec2::new(iw, 32.0));
+        if button(ui, import_r, "studio_settings_import", import_label) {
             self.open_import_studio_requested = true;
         }
-        let close_r = Rect::from_center_size(Pos2::new(full.max.x - 4.0 - 37.0, by), Vec2::new(74.0, 24.0));
+        let close_r = Rect::from_center_size(Pos2::new(full.max.x - 10.0 - cw / 2.0, by), Vec2::new(cw, 32.0));
         self.hits.push((Hit::Close, close_r));
-        if button(ui, close_r, "studio_settings_close", "Close") {
+        if button(ui, close_r, "studio_settings_close", close_label) {
             close = true;
         }
         if self.confirm_reset {
@@ -1201,17 +1224,17 @@ impl Dialog {
     fn reset_confirm(&mut self, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::new("studio_settings_reset_confirm")).show(ctx, |ui| {
             ui.set_width(320.0);
-            ui.label(egui::RichText::new("Reset Settings").strong());
+            ui.label(egui::RichText::new(rustudio_core::i18n::tr("reset_all")).strong());
             ui.add_space(6.0);
-            ui.label("Reset every Studio setting to its default?");
+            ui.label(rustudio_core::i18n::tr("reset_confirm_body"));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button("Reset All Settings").clicked() {
+                if ui.button(rustudio_core::i18n::tr("reset_all")).clicked() {
                     reset_all();
                     self.editing = None;
                     self.confirm_reset = false;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(rustudio_core::i18n::tr("cancel")).clicked() {
                     self.confirm_reset = false;
                 }
             });
@@ -1320,7 +1343,8 @@ impl Dialog {
         let tc = if dim { c::text_dim() } else { c::text() };
         let font = FontId::proportional(FONT);
         let restart = restart_pending(d);
-        let label_elided = paint_setting_label(ui, inner, col, d.label, &font, tc, restart, matches!(d.kind, Kind::Bool));
+        let display_label = if d.prop == "RobloxVersion" { "Versi Syaa Studio" } else { d.label };
+        let label_elided = paint_setting_label(ui, inner, col, display_label, &font, tc, restart, matches!(d.kind, Kind::Bool));
         if label_elided && no_effect {
             resp.on_hover_text(format!("{}\n\n{NO_EFFECT_TIP}", d.label));
         } else if label_elided && restart {

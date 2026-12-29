@@ -119,6 +119,10 @@ const STRINGS: &[(&str, [&str; 7])] = &[
     ("cat_data", ["Data", "Data", "データ", "Data", "Datos", "数据", "데이터"]),
     ("cat_diagnostics", ["Diagnostik", "Diagnostics", "診断", "Diagnostik", "Diagnóstico", "诊断", "진단"]),
     ("cat_updates", ["Update", "Updates", "アップデート", "Kemas Kini", "Actualizaciones", "更新", "업데이트"]),
+    ("page_selection", ["Seleksi", "Selection", "選択", "Pemilihan", "Selección", "选择", "선택"]),
+    ("page_network", ["Jaringan", "Network", "ネットワーク", "Rangkaian", "Red", "网络", "네트워크"]),
+    ("page_rendering", ["Rendering", "Rendering", "レンダリング", "Rendering", "Renderizado", "渲染", "렌더링"]),
+    ("reset_confirm_body", ["Reset semua pengaturan Studio ke default?", "Reset every Studio setting to its default?", "すべてのStudio設定をリセットしますか？", "Reset semua tetapan Studio ke default?", "¿Restablecer todos los ajustes de Studio?", "将所有 Studio 设置重置为默认？", "모든 Studio 설정을 기본값으로 초기화할까요?"]),
     ("new_script", ["Script Baru", "New Script", "新規スクリプト", "Script Baharu", "Nuevo script", "新建脚本", "새 스크립트"]),
     ("open", ["Buka", "Open", "開く", "Buka", "Abrir", "打开", "열기"]),
 ];
