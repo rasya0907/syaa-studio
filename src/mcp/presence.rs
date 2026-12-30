@@ -593,8 +593,13 @@ impl crate::app::Editor {
         if !self.mcp.settings.show_ai_cursor {
             return;
         }
-        self.mcp_presence_edge_vfx(ctx, dt);
-        self.mcp_presence_wipe(ctx);
+        // Mode Ringan: edge smoke/glow + takeover wipe hide entirely
+        // (their fns also gate, so a mid-session toggle stops cleanly).
+        let lite = rustudio_core::rustudio_settings::lite_mode_active();
+        if !lite {
+            self.mcp_presence_edge_vfx(ctx, dt);
+            self.mcp_presence_wipe(ctx);
+        }
         // Jelly: when the thumbnail flight lands (~0.95 s in), kick
         // the island squash spring once (v17).
         {
@@ -684,7 +689,10 @@ impl crate::app::Editor {
                     next
                 }
             };
-            if c.trail.back().is_none_or(|t| t.distance(pos) > 3.0) {
+            if lite {
+                // Mode Ringan: no cursor trail at all.
+                c.trail.clear();
+            } else if c.trail.back().is_none_or(|t| t.distance(pos) > 3.0) {
                 c.trail.push_back(pos);
                 while c.trail.len() > 16 {
                     c.trail.pop_front();
@@ -989,6 +997,9 @@ impl crate::app::Editor {
     /// lentur") so it overshoots a touch and settles elastically,
     /// never snapping or jittering.
     fn mcp_presence_island(&mut self, ctx: &egui::Context, dt: f32) {
+        // Mode Ringan: popup sederhana -- fade polos, tanpa drop-in,
+        // overshoot lentur, jelly, aurora, atau shadow berlapis.
+        let lite = rustudio_core::rustudio_settings::lite_mode_active();
         let id_lang = rustudio_core::i18n::language_id() != "en";
         let screen = ctx.content_rect();
         let mut rows: Vec<(String, &'static str, [u8; 3], [u8; 3], String, f32)> = self
@@ -1026,7 +1037,9 @@ impl crate::app::Editor {
                 }
             }
             if let Some((c1, c2)) = wipe_cols {
-                if self.mcp.settings.takeover_wipe {
+                if self.mcp.settings.takeover_wipe
+                    && !rustudio_core::rustudio_settings::lite_mode_active()
+                {
                     p.wipe = Some(Wipe { started: Instant::now(), color: c1, color2: c2 });
                 }
             }
@@ -1058,6 +1071,7 @@ impl crate::app::Editor {
         // dt did both); the overshoot is the spring's own, bounded
         // by zeta, identical at any frame rate.
         let spring = |x: &mut f32, v: &mut f32, target: f32, omega: f32, zeta: f32| {
+            let zeta = if lite { 1.0 } else { zeta };
             let steps = ((dt / (1.0 / 240.0)).ceil() as u32).clamp(1, 24);
             let hstep = dt / steps as f32;
             for _ in 0..steps {
@@ -1069,7 +1083,7 @@ impl crate::app::Editor {
         // Screenshot slot (v17.1): as the thumbnail flies in, the
         // pill widens to open a landing slot at its RIGHT end; the
         // thumbnail shrinks into that slot, then the slot closes.
-        let slot_open = if self.mcp.settings.screenshot_fx {
+        let slot_open = if self.mcp.settings.screenshot_fx && !lite {
             self.mcp
                 .presence
                 .shot_fx
@@ -1100,7 +1114,12 @@ impl crate::app::Editor {
         // Drop-in (v17.1): underdamped, so the orb falls past its
         // spot a touch and settles back up; scale maps 1.45 -> 1.0
         // with the overshoot dipping ~0.93 before final size.
-        if target_alpha > 0.0 {
+        if lite {
+            p.island_drop = 1.0;
+            p.island_drop_vel = 0.0;
+            p.island_pop = target_alpha;
+            p.island_pop_vel = 0.0;
+        } else if target_alpha > 0.0 {
             spring(&mut p.island_drop, &mut p.island_drop_vel, 1.0, 7.0, 0.52);
         }
         if p.island_alpha < 0.02 && target_alpha == 0.0 {
@@ -1121,7 +1140,9 @@ impl crate::app::Editor {
         // only a safety rail for pathological dt.
         let drop = p.island_drop;
         let entering = target_alpha > 0.0 && (drop < 0.995 || p.island_drop_vel.abs() > 0.02);
-        let scale = if entering {
+        let scale = if lite {
+            1.0
+        } else if entering {
             (1.45 - 0.45 * drop).clamp(0.88, 1.50)
         } else {
             (0.70 + 0.30 * p.island_pop).clamp(0.55, 1.08)
@@ -1245,7 +1266,7 @@ impl crate::app::Editor {
         let reveal = raw_reveal * raw_reveal * (3.0 - 2.0 * raw_reveal);
         // Jelly squash (v17): thumbnail landing stretches the pill
         // wide + short, then it wobbles back elastically.
-        let jelly = self.mcp.presence.jelly;
+        let jelly = if lite { 0.0 } else { self.mcp.presence.jelly };
         let pill = Rect::from_center_size(
             Pos2::new(cx, cy),
             Vec2::new(w * (1.0 + jelly), h * (1.0 - jelly * 0.72)),
@@ -1256,7 +1277,7 @@ impl crate::app::Editor {
         // Glass body: shadow, theme glass, aurora wash, soft stroke.
         // Layered soft shadow: several faint rounded rects, no hard edge.
         let shadow_scale = scale;
-        for (dy, a) in [(10.0, 20.0), (7.0, 28.0), (4.0, 36.0)] {
+        for (dy, a) in if lite { [(0.0, 0.0); 3] } else { [(10.0, 20.0), (7.0, 28.0), (4.0, 36.0)] } {
             let dy = dy * shadow_scale;
             painter.rect_filled(pill.translate(Vec2::new(0.0, dy)), radius, Color32::from_rgba_unmultiplied(0, 0, 0, (a * alpha) as u8));
         }
@@ -1266,7 +1287,7 @@ impl crate::app::Editor {
         // Aurora wash as inset rounded strokes, NOT circles clipped by a
         // rectangle (the rect clip left sharp/spiky corners at the rim).
         let clip = painter.with_clip_rect(pill.shrink(3.0));
-        for (i, c) in [lead, lead2].into_iter().enumerate() {
+        for (i, c) in if lite { Vec::new() } else { vec![lead, lead2] }.into_iter().enumerate() {
             let fx = 0.5 + 0.40 * (time * 0.30 + i as f32 * 2.4).sin();
             let gx = pill.min.x + pill.width() * fx;
             for (inset, a) in [(14.0, 0.05), (9.0, 0.07), (4.0, 0.09)] {
@@ -1282,7 +1303,7 @@ impl crate::app::Editor {
         }
         // Aurora glow travelling slowly around the rim.
         let per = 2.0 * (w + h);
-        for (i, c) in [lead, lead2].into_iter().enumerate() {
+        for (i, c) in if lite { Vec::new() } else { vec![lead, lead2] }.into_iter().enumerate() {
             let f = (time * 0.045 + i as f32 * 0.5) % 1.0;
             let mut d = f * per;
             let pos = if d < w {
@@ -1304,7 +1325,7 @@ impl crate::app::Editor {
             painter.circle_filled(pos, (11.0 * scale).min(h * 0.34), rgba(c, 0.14));
             painter.circle_filled(pos, (5.5 * scale).min(h * 0.17), rgba(c, 0.22));
         }
-        let pulse = 0.55 + 0.45 * (time * 2.2).sin();
+        let pulse = if lite { 0.55 } else { 0.55 + 0.45 * (time * 2.2).sin() };
         painter.rect_stroke(pill, radius, Stroke::new(1.6, rgba(lead, 0.35 + 0.30 * pulse)), egui::StrokeKind::Inside);
         // Screenshot landing slot at the right end (v17.1).
         if slot_open > 0.02 {
@@ -1454,7 +1475,10 @@ impl crate::app::Editor {
             .filter(|c| c.last.elapsed().as_secs_f32() <= 20.0)
             .min_by_key(|c| c.last.elapsed())
             .map(|c| c.color);
-        let target = if self.mcp.settings.edge_vfx && lead.is_some() {
+        let target = if self.mcp.settings.edge_vfx
+            && !rustudio_core::rustudio_settings::lite_mode_active()
+            && lead.is_some()
+        {
             1.0
         } else {
             0.0
@@ -1764,7 +1788,9 @@ impl crate::app::Editor {
     /// takes control, then fading to leave only the edge glow.
     /// Polite alpha, ~0.95 s, never blocks input (foreground paint).
     fn mcp_presence_wipe(&mut self, ctx: &egui::Context) {
-        if !self.mcp.settings.takeover_wipe {
+        if !self.mcp.settings.takeover_wipe
+            || rustudio_core::rustudio_settings::lite_mode_active()
+        {
             self.mcp.presence.wipe = None;
             return;
         }
@@ -1833,7 +1859,9 @@ impl crate::app::Editor {
     /// border), then flies into the island rotating pseudo-3D and
     /// shrinking, lands with the jelly squash, fades smooth.
     fn mcp_presence_shot_fx(&mut self, ctx: &egui::Context) {
-        if !self.mcp.settings.screenshot_fx {
+        if !self.mcp.settings.screenshot_fx
+            || rustudio_core::rustudio_settings::lite_mode_active()
+        {
             self.mcp.presence.shot_fx = None;
             return;
         }

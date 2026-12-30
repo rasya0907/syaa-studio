@@ -346,6 +346,14 @@ pub const OPTS: &[Opt] = &[
         env: "RUSTUDIO_UI_MODE",
         kind: OptKind::Choice(&[("mobile", "Mobile (sentuh)"), ("desktop", "Studio PC (original)")]),
     },
+    Opt {
+        key: "lite_mode",
+        cat: "Performance",
+        label: "Mode Ringan (Lite mode)",
+        desc: "Buat HP lama: VFX berat mati (edge smoke/glow, takeover wipe, screenshot FX, trail cursor AI), tema gelap ringan tanpa glass, animasi popup sederhana, kualitas 3D rendah. Otomatis aktif di Android 8 atau RAM kecil; pilih Mati kalau mau paksa mode normal.",
+        env: "RUSTUDIO_LITE_MODE",
+        kind: OptKind::Choice(&[("auto", "Otomatis (Android 8 / RAM kecil)"), ("on", "Selalu aktif"), ("off", "Mati (mode normal)")]),
+    },
     Opt { key: "quality", cat: "Performance", label: "Graphics quality", desc: "Automatic adjusts the viewport quality level using recent frame times. Manual uses the settings below.", env: "RUSTUDIO_PERF_QUALITY", kind: OptKind::Choice(&[("manual", "Manual"), ("automatic", "Automatic")]) },
     Opt { key: "resolution", cat: "Performance", label: "3D resolution", desc: "Scales the 3D scene while keeping editor text sharp. The biggest saving on a weak graphics chip: 50% draws a quarter of the pixels.", env: "RUSTUDIO_PERF_RESOLUTION", kind: OptKind::Choice(&[("100", "100%"), ("75", "75%"), ("50", "50%"), ("33", "33%"), ("25", "25%")]) },
     Opt { key: "detail", cat: "Performance", label: "Shading detail", desc: "Medium drops sky reflections and extra lighting work; Low also drops material maps, the light grid, local lights and multisample anti-aliasing (as Studio's lower quality levels do), keeping sun, shadow and ambient. The biggest saving on a weak graphics chip.", env: "RUSTUDIO_PERF_DETAIL", kind: OptKind::Choice(&[("high", "High"), ("medium", "Medium"), ("low", "Low")]) },
@@ -1740,6 +1748,87 @@ pub fn weak_gpu() -> bool {
     WEAK_GPU.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Mode Ringan preference as saved/env: "auto" (default), "on", "off".
+/// Read directly, not via `performance_value`: `choice_default` asks
+/// `lite_mode_active` for the other Performance rows, so going through
+/// `performance_choice("lite_mode")` here would recurse forever.
+pub fn lite_mode_pref() -> &'static str {
+    let raw = env("RUSTUDIO_LITE_MODE")
+        .or_else(|| saved("lite_mode")?.as_str().map(str::to_owned));
+    match raw.as_deref() {
+        Some("on") => "on",
+        Some("off") => "off",
+        _ => "auto",
+    }
+}
+
+/// Why lite mode auto-engaged on this device, if it did. Parsed once
+/// from the Java shim's device info (`api=NN ... ram=NNMiB`); Android
+/// only -- desktop/iOS/web never auto-engage (iOS stays normal).
+fn lite_auto_reason() -> Option<&'static str> {
+    static REASON: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *REASON.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        {
+            lite_reason_from_device_info(&crate::android_ffi::device_info())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            None
+        }
+    })
+}
+
+/// Pure decision behind `lite_auto_reason` (unit-tested): Android 8
+/// (API 26/27) or a small-RAM phone (under ~3 GiB total; a 3 GB phone
+/// reports ~2.7 GiB, a 4 GB phone ~3.6 GiB) gets the mini variant.
+pub fn lite_reason_from_device_info(info: &str) -> Option<&'static str> {
+    let mut api: Option<u32> = None;
+    let mut ram_mib: Option<u64> = None;
+    for tok in info.split_whitespace() {
+        if let Some(v) = tok.strip_prefix("api=") {
+            api = v.parse().ok();
+        } else if let Some(v) = tok.strip_prefix("ram=").and_then(|v| v.strip_suffix("MiB")) {
+            ram_mib = v.parse().ok();
+        }
+    }
+    if api.is_some_and(|a| a < 28) {
+        return Some("Android 8");
+    }
+    if ram_mib.is_some_and(|r| r > 0 && r < 3072) {
+        return Some("RAM kecil");
+    }
+    None
+}
+
+/// Pure preference resolution (unit-tested).
+pub fn resolve_lite_mode(pref: &str, auto_reason: Option<&str>) -> bool {
+    match pref {
+        "on" => true,
+        "off" => false,
+        _ => auto_reason.is_some(),
+    }
+}
+
+/// Is Mode Ringan active right now? Read live, so toggling it in
+/// Settings (including forcing normal on an Android 8 phone) applies
+/// immediately without a restart.
+pub fn lite_mode_active() -> bool {
+    resolve_lite_mode(lite_mode_pref(), lite_auto_reason())
+}
+
+/// Honest badge text for Settings: why lite is on, or that the person
+/// forced it / forced normal. None = plain normal mode, no badge.
+pub fn lite_mode_badge() -> Option<String> {
+    match lite_mode_pref() {
+        "on" => Some("Mode Ringan aktif (dipaksa aktif)".to_string()),
+        "off" => lite_auto_reason()
+            .map(|r| format!("Mode normal dipaksa — perangkat ini {r}, Mode Ringan disarankan")),
+        _ => lite_auto_reason()
+            .map(|r| format!("Mode Ringan aktif otomatis — {r}")),
+    }
+}
+
 /// A Performance/Interface Choice row's default when nothing is saved or set.
 fn choice_default(key: &str) -> Option<&'static str> {
     match key {
@@ -1760,6 +1849,21 @@ fn choice_default(key: &str) -> Option<&'static str> {
         };
     }
     if cfg!(target_os = "android") {
+        // Mode Ringan (Android 8 / RAM kecil, or forced on): the mini
+        // defaults. Only defaults -- a value the person saved still wins,
+        // and forcing lite off restores the normal defaults below.
+        if lite_mode_active() {
+            return match key {
+                "quality" => Some("automatic"),
+                "resolution" => Some("50"),
+                "detail" => Some("low"),
+                "ssao" => Some("off"),
+                "shadows" => Some("off"),
+                "grass" => Some("off"),
+                "bloom" => Some("off"),
+                _ => None,
+            };
+        }
         return match key {
             "quality" => Some("automatic"),
             // Mobile 3D targets are already DPR-capped (1.75x base, stepping
@@ -2955,6 +3059,32 @@ mod tests {
         set_choice("vim_cursor", "block", "beam");
         assert_eq!(saved("vim_cursor"), None);
         assert_eq!(performance_value("vim_cursor"), "block");
+    }
+
+    #[test]
+    fn lite_mode_auto_only_for_android8_or_small_ram() {
+        // Android 8 (API 26/27) always gets the mini variant in auto.
+        assert_eq!(
+            lite_reason_from_device_info("mfr=x model=y api=26 rel=8.0 abi=armeabi-v7a ram=4096MiB"),
+            Some("Android 8")
+        );
+        assert_eq!(
+            lite_reason_from_device_info("api=27 ram=8192MiB"),
+            Some("Android 8")
+        );
+        // Android 9+ with small RAM too; normal phones stay normal.
+        assert_eq!(
+            lite_reason_from_device_info("api=31 ram=2712MiB"),
+            Some("RAM kecil")
+        );
+        assert_eq!(lite_reason_from_device_info("api=35 ram=12288MiB"), None);
+        assert_eq!(lite_reason_from_device_info("api=28 ram=3686MiB"), None);
+        assert_eq!(lite_reason_from_device_info(""), None);
+        // Preference: on/off always win over the device, auto follows it.
+        assert!(resolve_lite_mode("on", None));
+        assert!(!resolve_lite_mode("off", Some("Android 8")));
+        assert!(resolve_lite_mode("auto", Some("Android 8")));
+        assert!(!resolve_lite_mode("auto", None));
     }
 
     #[test]

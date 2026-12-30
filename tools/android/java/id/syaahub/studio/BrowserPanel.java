@@ -401,7 +401,12 @@ final class BrowserPanel {
                 layout.token = decorView.getWindowToken();
                 layout.gravity = Gravity.TOP | Gravity.LEFT;
                 layout.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
-                layout.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                // layoutInDisplayCutoutMode is API 28+; on Android 8 the
+                // field does not exist and touching it throws
+                // NoSuchFieldError. The panel just keeps the default mode.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layout.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     layout.setFitInsetsTypes(0);
                 }

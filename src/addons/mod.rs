@@ -273,13 +273,21 @@ pub fn discovery_config_for_harness(
 /// Recomputes all active contributions from `registry` + `enabled` + desired IDs
 /// and pushes UI theme & icon overlay updates to `rustudio_engine`.
 fn sync_active_state(s: &mut AddonsState, bump_theme_always: bool) {
-    // 1. UI Theme
-    let chosen_ui = s
-        .registry
-        .find_ui_theme(&s.active_ui_theme_id)
-        .filter(|e| is_enabled_in(&s.enabled, &e.addon_id))
-        .unwrap_or_else(|| s.registry.default_ui_theme());
-    s.active_ui_theme_id = chosen_ui.theme.id.clone();
+    // 1. UI Theme. Mode Ringan: one simple dark theme (the default
+    // Syaa Hub palette) whatever was picked, without erasing the saved
+    // pick -- forcing normal mode restores it via restore_active_ui_theme.
+    let lite = rs::lite_mode_active();
+    let chosen_ui = if lite {
+        s.registry.default_ui_theme()
+    } else {
+        s.registry
+            .find_ui_theme(&s.active_ui_theme_id)
+            .filter(|e| is_enabled_in(&s.enabled, &e.addon_id))
+            .unwrap_or_else(|| s.registry.default_ui_theme())
+    };
+    if !lite {
+        s.active_ui_theme_id = chosen_ui.theme.id.clone();
+    }
     let palette = to_engine_palette(&chosen_ui.theme);
     s.active_style_guide = convert_style_guide(&chosen_ui.theme.studio_style_guide);
     let chrome_changed = s.active_chrome != chosen_ui.theme.chrome;

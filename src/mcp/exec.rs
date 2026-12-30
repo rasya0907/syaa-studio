@@ -2795,7 +2795,10 @@ impl Editor {
                     *encode = None;
                     // Screenshot FX (v17): flash + thumbnail flight on
                     // the person's screen. Visual only; result untouched.
-                    if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
+                    if self.mcp.settings.screenshot_fx
+                        && self.mcp.settings.show_ai_cursor
+                        && !rustudio_core::rustudio_settings::lite_mode_active()
+                    {
                         if let Some((tw, th, trgba)) = thumb {
                             let client = self.mcp.presence.current_client.clone();
                             self.mcp.presence.note_screenshot(&client, tw, th, trgba);
@@ -2900,7 +2903,10 @@ impl Editor {
                 #[cfg(target_arch = "wasm32")]
                 {
                     let (result, thumb) = shot_result(w, h, rgba, save.as_deref(), *settled);
-                    if self.mcp.settings.screenshot_fx && self.mcp.settings.show_ai_cursor {
+                    if self.mcp.settings.screenshot_fx
+                        && self.mcp.settings.show_ai_cursor
+                        && !rustudio_core::rustudio_settings::lite_mode_active()
+                    {
                         if let Some((tw, th, trgba)) = thumb {
                             let client = self.mcp.presence.current_client.clone();
                             self.mcp.presence.note_screenshot(&client, tw, th, trgba);

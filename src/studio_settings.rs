@@ -2143,6 +2143,13 @@ impl Dialog {
                             rs::flush();
                             ui.ctx().request_repaint();
                         }
+                        if o.key == "lite_mode" {
+                            // Tema ikut langsung: ringan = tema gelap
+                            // sederhana, normal = tema pilihan user balik.
+                            crate::addons::restore_active_ui_theme();
+                            rs::flush();
+                            ui.ctx().request_repaint();
+                        }
                     }
                 }
                 (OptKind::UiTheme, Shown::Text(current_id)) => {
@@ -2325,6 +2332,9 @@ impl Dialog {
                 }
                 _ => {}
             }
+            if o.key == "lite_mode" {
+                self.lite_extras(ui, w);
+            }
             if o.key == "addon_ui_theme" {
                 self.addons_extras(ui, w);
             }
@@ -2332,6 +2342,43 @@ impl Dialog {
                 self.debug_logging_extras(ui, w);
             }
         }
+    }
+
+    /// Honest Mode Ringan badge under its Settings row: why it is on
+    /// (Android 8 / RAM kecil / forced), or a warning when normal mode
+    /// is forced on a device lite was recommended for. Plain normal
+    /// mode shows nothing.
+    fn lite_extras(&mut self, ui: &mut egui::Ui, w: f32) {
+        let Some(badge) = rustudio_core::rustudio_settings::lite_mode_badge() else {
+            return;
+        };
+        let active = rustudio_core::rustudio_settings::lite_mode_active();
+        let frame = egui::Frame::new()
+            .fill(c::row())
+            .stroke(egui::Stroke::new(1.0, c::accent().gamma_multiply(0.45)))
+            .corner_radius(14)
+            .inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 12 });
+        frame.show(ui, |ui| {
+            ui.set_width((w - 34.0).max(160.0));
+            ui.label(
+                egui::RichText::new(if active { "Mode Ringan" } else { "Mode Normal (dipaksa)" })
+                    .size(DESC_FONT)
+                    .strong()
+                    .color(c::accent()),
+            );
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(badge).size(DESC_FONT).color(c::text()));
+            if active {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(
+                        "VFX berat mati, tema gelap ringan, animasi popup sederhana, kualitas 3D rendah.                          Pilih Mati di atas kalau mau paksa mode normal.",
+                    )
+                    .size(DESC_FONT)
+                    .color(c::text_dim()),
+                );
+            }
+        });
     }
 
     fn addons_extras(&mut self, ui: &mut egui::Ui, w: f32) {

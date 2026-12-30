@@ -141,7 +141,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
     HOST_TAG="darwin-x86_64"
 fi
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
-API_LEVEL=28
+# API 26 = Android 8.0: varian ringan buat HP lama (Mode Ringan otomatis
+# di aplikasi). Native lib + DEX harus ikut level ini, kalau tidak Android 8
+# menolak memuat .so / dex walau minSdkVersion sudah 26.
+API_LEVEL=26
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 CORE_VERSION="${VERSION%%[-+]*}"

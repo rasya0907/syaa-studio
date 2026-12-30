@@ -81,18 +81,28 @@ impl UpdatePopup {
         let mut later = false;
         // Liquid Glass: kaca navy transparan, border pale tipis, radius
         // besar, bayangan lembut (palet web syaastudio.vercel.app).
+        // Mode Ringan: solid navy, no glass translucency / blurred shadow.
+        let lite = rustudio_core::rustudio_settings::lite_mode_active();
         let glass = egui::Frame::new()
-            .fill(egui::Color32::from_rgba_unmultiplied(10, 32, 74, 235))
+            .fill(if lite {
+                egui::Color32::from_rgb(10, 32, 74)
+            } else {
+                egui::Color32::from_rgba_unmultiplied(10, 32, 74, 235)
+            })
             .stroke(egui::Stroke::new(
                 1.0,
                 egui::Color32::from_rgba_unmultiplied(166, 201, 228, 90),
             ))
             .corner_radius(24)
-            .shadow(egui::Shadow {
-                offset: [0, 10],
-                blur: 32,
-                spread: 0,
-                color: egui::Color32::from_black_alpha(140),
+            .shadow(if lite {
+                egui::Shadow::NONE
+            } else {
+                egui::Shadow {
+                    offset: [0, 10],
+                    blur: 32,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(140),
+                }
             })
             .inner_margin(egui::Margin::symmetric(22, 20));
         // Modal menahan klik ke UI di belakangnya. Klik backdrop / Esc
