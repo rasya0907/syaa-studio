@@ -1843,6 +1843,17 @@ impl Editor {
             self.dialogs
                 .start_multi(crate::file_dialog::Purpose::FeedbackAttach, d);
         }
+        if let Some(kind) = self.ui.studio_settings.pick_tools_requested.take() {
+            // Tools AI > Pilih video/gambar: picker galeri yang sama.
+            let d = rfd::AsyncFileDialog::new()
+                .set_title(kind.title())
+                .add_filter(kind.title(), kind.exts());
+            self.dialogs
+                .start_multi(crate::file_dialog::Purpose::ToolsPick(kind), d);
+        }
+        if let Some((nama, bytes)) = self.ui.studio_settings.import_tools_requested.take() {
+            self.insert_tool_result_bytes(nama, bytes);
+        }
         if std::mem::take(&mut self.ui.studio_settings.open_mcp_requested) {
             // Same panel/state as the editor's MCP entry; works from the
             // start page too (mcp_windows runs there as well).

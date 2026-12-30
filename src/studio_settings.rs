@@ -213,7 +213,10 @@ pub const MCP_PAGE: usize = 1;
 /// Feedback page: form laporan bug/saran + lampiran foto/video
 /// (src/syaa_feedback.rs), kirim ke syaastudio.vercel.app/api/feedback.
 pub const FEEDBACK_PAGE: usize = 2;
-pub const PAGES: &[&str] = &["Syaa Studio", "MCP & AI", "Feedback", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
+/// Tools AI page: Video→Animasi, Mesh3D, 3DImage (src/syaa_tools.rs),
+/// job async ke syaastudio.vercel.app/api/tools/*.
+pub const TOOLS_PAGE: usize = 3;
+pub const PAGES: &[&str] = &["Syaa Studio", "MCP & AI", "Feedback", "Tools AI", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -998,6 +1001,13 @@ pub struct Dialog {
     pub feedback: crate::syaa_feedback::Feedback,
     /// Set by the Feedback page's attach button: open the gallery picker.
     pub pick_feedback_requested: bool,
+    /// Tools AI state (Settings > Tools AI).
+    pub tools: crate::syaa_tools::Tools,
+    /// Set by a Tools AI card's pick button: open the gallery picker.
+    pub pick_tools_requested: Option<crate::syaa_tools::PickKind>,
+    /// Set by a Tools AI card's import button: (name, bytes) to insert
+    /// into the open place.
+    pub import_tools_requested: Option<(String, Vec<u8>)>,
     #[cfg(target_arch = "wasm32")]
     web_debug_tag: Option<String>,
     #[cfg(target_arch = "wasm32")]
@@ -1159,6 +1169,11 @@ impl Dialog {
                     q.is_empty()
                         || "feedback bug saran laporan lapor crash error masukan"
                             .contains(&q)
+                } else if i == TOOLS_PAGE {
+                    let q = self.search.trim().to_lowercase();
+                    q.is_empty()
+                        || "tools ai video animasi mesh3d 3dimage gambar model tiktok dance mocap"
+                            .contains(&q)
                 } else {
                     DEFS.iter().any(|d| d.page == PAGES[i] && self.matches(d))
                 }
@@ -1309,6 +1324,18 @@ impl Dialog {
             self.feedback.ui(ui, &mut pick);
             if pick {
                 self.pick_feedback_requested = true;
+            }
+            return;
+        }
+        if self.page == TOOLS_PAGE {
+            let mut pick = None;
+            let mut import = None;
+            self.tools.ui(ui, &mut pick, &mut import);
+            if pick.is_some() {
+                self.pick_tools_requested = pick;
+            }
+            if import.is_some() {
+                self.import_tools_requested = import;
             }
             return;
         }

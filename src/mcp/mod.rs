@@ -43,6 +43,7 @@ pub mod presence;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod project_apply;
 mod record;
+mod syaa_tools;
 pub mod server;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sessions;
@@ -311,6 +312,15 @@ pub(crate) enum Op {
     /// Generic background JSON operation (Roblox Badges API, etc.).
     #[cfg(not(target_arch = "wasm32"))]
     BgJson { rx: Receiver<Result<J, String>>, label: &'static str },
+    /// Tools AI job (Video→Animasi / Mesh3D / 3DImage) running on the
+    /// Syaa server; the result is imported into document `doc_id`.
+    #[cfg(not(target_arch = "wasm32"))]
+    SyaaTool {
+        rx: Receiver<Result<crate::syaa_tools::JobOutcome, String>>,
+        parent: rbx_dom_weak::types::Ref,
+        doc_id: u64,
+        name: String,
+    },
     /// Live MicroProfiler + optional Script Profiler recording.
     Profile {
         started: Instant,

@@ -38,6 +38,7 @@ pub mod update;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod syaa_update;
 pub mod syaa_feedback;
+pub mod syaa_tools;
 pub mod account_ui;
 pub mod char_builder;
 mod ugc;

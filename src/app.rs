@@ -2120,6 +2120,24 @@ impl Editor {
             }
         }
         #[cfg(target_arch = "wasm32")]
+        {
+            let tools_kind = [
+                crate::syaa_tools::PickKind::VidVideo,
+                crate::syaa_tools::PickKind::MeshImage,
+                crate::syaa_tools::PickKind::ImgImage,
+            ]
+            .into_iter()
+            .find(|k| self.dialogs.pending_multi_bytes_is(&Purpose::ToolsPick(*k)));
+            if let Some(kind) = tools_kind {
+                if let Some((_, files)) = self.dialogs.poll_multi_bytes() {
+                    if !files.is_empty() {
+                        self.ui.studio_settings.tools.attach_bytes(kind, files);
+                    }
+                    return;
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
         if self.dialogs.pending_multi_bytes_is(&Purpose::AssistantAttach) {
             if let Some((_, files)) = self.dialogs.poll_multi_bytes() {
                 if !files.is_empty() {
@@ -2209,6 +2227,9 @@ impl Editor {
                     Purpose::AssistantAttach => self.assistant_attach_files(paths),
                     Purpose::FeedbackAttach => {
                         self.ui.studio_settings.feedback.attach_files(paths)
+                    }
+                    Purpose::ToolsPick(kind) => {
+                        self.ui.studio_settings.tools.attach_files(kind, paths)
                     }
                     Purpose::ImportLocalPlugins => {
                         let mut imported: Vec<String> = Vec::new();
@@ -2461,6 +2482,9 @@ impl Editor {
             Purpose::AssistantAttach => self.assistant_attach_files(vec![path]),
             Purpose::FeedbackAttach => {
                 self.ui.studio_settings.feedback.attach_files(vec![path])
+            }
+            Purpose::ToolsPick(kind) => {
+                self.ui.studio_settings.tools.attach_files(kind, vec![path])
             }
             Purpose::GeneratorImage => {
                 if let Ok(bytes) = std::fs::read(&path) {
@@ -2744,6 +2768,36 @@ impl Editor {
 
     pub(crate) fn insert_model_file(&mut self, path: PathBuf) {
         self.insert_model_file_at(path, None);
+    }
+
+    /// Tools AI: impor hasil job (bytes dari server) ke place yang
+    /// lagi dibuka. Decode di thread latar lewat jalur model import
+    /// yang sama dengan insert_model_file.
+    pub(crate) fn insert_tool_result_bytes(&mut self, nama: String, bytes: Vec<u8>) {
+        let parent = self.paste_target(false);
+        let target = self.import_target_kind(parent);
+        let doc_id = self.game.doc.id;
+        let tx = self.model_imports_tx.clone();
+        self.info(format!("Mengimpor hasil Tools AI {nama}…"));
+        let spawned = std::thread::Builder::new()
+            .name("syaa-tools-import".into())
+            .spawn(move || {
+                let result =
+                    rustudio_core::asset_import::import_local_bytes(&nama, &bytes, None, target);
+                let _ = tx.send(PendingModelImport {
+                    path: PathBuf::from(&nama),
+                    parent,
+                    drop_target: None,
+                    doc_id,
+                    result,
+                });
+            })
+            .is_ok();
+        if spawned {
+            self.pending_model_imports += 1;
+        } else {
+            self.error("Tidak bisa memulai impor hasil Tools AI.");
+        }
     }
 
     pub(crate) fn insert_model_file_at(&mut self, path: PathBuf, drop_pos: Option<egui::Pos2>) {

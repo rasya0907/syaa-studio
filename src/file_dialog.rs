@@ -65,6 +65,8 @@ pub enum Purpose {
     GeneratorImage,
     /// Settings > Feedback > Lampirkan foto/video dari galeri.
     FeedbackAttach,
+    /// Settings > Tools AI > pilih video/gambar buat salah satu kartu.
+    ToolsPick(crate::syaa_tools::PickKind),
 }
 
 pub enum Kind {

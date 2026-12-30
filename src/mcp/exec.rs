@@ -147,6 +147,8 @@ impl Editor {
             #[cfg(not(target_arch = "wasm32"))]
             "insert_model" => self.mcp_writable().and_then(|_| self.mcp_insert_model(a)).map(Into::into),
             "import_asset" => self.mcp_writable().and_then(|_| self.mcp_import_asset(a)),
+            "animate_character" | "mesh3d_from_image" | "image_to_3d" =>
+                self.mcp_writable().and_then(|_| self.mcp_syaa_tool(tool, a)),
             #[cfg(not(target_arch = "wasm32"))]
             "apply_project" => self.mcp_apply_project(a).map(Into::into),
             "undo" | "redo" => self.mcp_writable().and_then(|_| self.mcp_undo(tool == "undo")).map(Into::into),
@@ -2521,6 +2523,15 @@ impl Editor {
                     Some(ToolResult::error(format!("{label} thread stopped unexpectedly")))
                 }
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::SyaaTool { rx, parent, doc_id, name } => match rx.try_recv() {
+                Ok(Ok(out)) => Some(self.mcp_finish_syaa_tool(out, *parent, *doc_id, name)),
+                Ok(Err(e)) => Some(ToolResult::error(e)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(ToolResult::error(format!("{name}: the Tools AI job stopped unexpectedly")))
+                }
+            },
             Op::Profile { started, duration, top, spikes, save_path, capture_scripts, guard } => {
                 ctx.request_repaint();
                 if started.elapsed() < *duration {
@@ -2640,6 +2651,10 @@ impl Editor {
             Op::UploadBatch { .. } => ToolResult::error("Batch asset upload timed out"),
             #[cfg(not(target_arch = "wasm32"))]
             Op::BgJson { label, .. } => ToolResult::error(format!("{label} timed out")),
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::SyaaTool { name, .. } => ToolResult::error(format!(
+                "{name}: the Tools AI job took too long; nothing was imported. The server may still finish it; do not claim success."
+            )),
             Op::Profile { .. } => ToolResult::error("Profile capture timed out"),
             Op::PixelInspect { .. } => ToolResult::error(if self.app_suspended {
                 "Pixel inspect timed out because Syaa Studio is in the background"
