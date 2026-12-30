@@ -1674,7 +1674,7 @@ impl Editor {
             let welcome = self.game.account.profile()
                 .filter(|p| self.game.account.signed_in() && !p.name.is_empty())
                 .map(|p| format!("Welcome, {}", p.name))
-                .unwrap_or_else(|| "Welcome to Rustudio".to_owned());
+                .unwrap_or_else(|| "Welcome to Syaa Studio".to_owned());
             let reserve = if !hidden_sections.is_empty() {
                 370.0
             } else if customized {
