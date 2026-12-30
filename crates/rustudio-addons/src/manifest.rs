@@ -199,7 +199,7 @@ pub struct RuntimeSpec {
 pub enum Capability {
     /// Register commands in the Command Palette and bind keyboard shortcuts.
     Commands,
-    /// Create custom dockable panels inside the RusTudio workspace.
+    /// Create custom dockable panels inside the Syaa Studio workspace.
     Ui,
     /// Store and retrieve per-addon persistent key-value data.
     Storage,
@@ -299,7 +299,7 @@ impl Capability {
                 "Register commands in the Command Palette and attach optional keyboard shortcuts."
             }
             Capability::Ui => {
-                "Create and render custom dockable panels inside the RusTudio workspace."
+                "Create and render custom dockable panels inside the Syaa Studio workspace."
             }
             Capability::Storage => {
                 "Save and load small per-addon persistent settings and state on this device."
@@ -323,7 +323,7 @@ impl Capability {
                 "Send outbound HTTP(S) requests to domains explicitly allowlisted in the addon manifest."
             }
             Capability::RobloxAuth => {
-                "Attach your signed-in RusTudio Roblox session to HTTPS requests sent to official *.roblox.com APIs (your raw .ROBLOSECURITY cookie is never exposed to the addon)."
+                "Attach your signed-in Syaa Studio Roblox session to HTTPS requests sent to official *.roblox.com APIs (your raw .ROBLOSECURITY cookie is never exposed to the addon)."
             }
         }
     }

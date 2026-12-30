@@ -23,7 +23,7 @@ const MODERN_COLOR_PICKER_MANIFEST: &str = r#"schema = 1
 id = "rustudio.modern-color-picker"
 name = "Modern Color Picker"
 version = "1.0.0"
-author = "RusTudio"
+author = "Syaa Studio"
 description = "Replaces the classic Select Color dialog with a sleek, theme-aware color picker featuring a smooth 2D Saturation/Value picker, Hue rainbow slider, Before/After swatch comparison, Hex and RGB/HSV scrubbing, and saved color swatches."
 min_rustudio = "0.8.0"
 platforms = ["desktop", "web"]
