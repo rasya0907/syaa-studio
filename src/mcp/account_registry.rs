@@ -25,6 +25,9 @@ pub enum AccountResult {
     },
     /// No account yet: the person must set their Kode MCP first.
     NeedsCodeSet { user_id: u64 },
+    /// Existing Kode MCP verified against the relay (no token rotation);
+    /// caller stores it locally so the panel can show/copy it.
+    CodeVerified { code: String },
     /// Account already claimed; manual Kode MCP fallback (auto failed).
     ProofRequired { user_id: u64 },
     /// Auto-reclaim failed; show the error + manual fallback form.
@@ -198,5 +201,54 @@ pub fn change_code(user_id: u64, proof: &J, new_code: &str) -> AccountResult {
         Ok((403, _)) => AccountResult::Error("old Kode MCP rejected".to_string()),
         Ok((status, v)) => err(status, &v),
         Err(e) => AccountResult::Error(e),
+    }
+}
+
+/// Verify an existing Kode MCP without rotating anything: one MCP
+/// `initialize` against the account endpoint with token + X-MCP-Code,
+/// exactly like an AI client connecting. Only a relay-accepted code is
+/// stored locally by the caller, so a typo can never be saved as truth.
+pub fn verify_code(slug: &str, token: &str, code: &str) -> AccountResult {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (slug, token, code);
+        return AccountResult::Error("account registry is native-only for now".to_string());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .http_status_as_error(false)
+            .user_agent(concat!("SyaaStudio/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .new_agent();
+        let url = format!("{}/__mcp/u/{slug}", origin());
+        let body = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "Syaa Studio (cek kode)", "version": "1.0" }
+            }
+        });
+        match agent
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("X-MCP-Code", code)
+            .send(body.to_string().as_bytes())
+        {
+            Ok(resp) => match resp.status().as_u16() {
+                200 | 202 => AccountResult::CodeVerified { code: code.to_string() },
+                401 | 403 => AccountResult::Error(
+                    "Kode MCP ditolak relay. Cek lagi kodenya, atau pakai Ganti Kode MCP di bawah.".to_string(),
+                ),
+                other => AccountResult::Error(format!("relay HTTP {other} saat cek kode")),
+            },
+            Err(e) => AccountResult::Error(format!("tidak bisa cek kode ke relay: {e}")),
+        }
     }
 }

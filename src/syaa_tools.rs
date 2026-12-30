@@ -649,10 +649,13 @@ impl Card {
                 );
                 if let Some((nama, bytes)) = &out.file {
                     ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("{nama} ({})", fmt_size(bytes.len())))
-                            .size(12.5)
-                            .color(theme::text()),
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{nama} ({})", fmt_size(bytes.len())))
+                                .size(12.5)
+                                .color(theme::text()),
+                        )
+                        .truncate(),
                     );
                     if importable(nama) {
                         ui.add_space(8.0);
@@ -924,13 +927,25 @@ impl Tools {
         let mut want_pick = false;
         let mut want_clear = false;
         if let Some(p) = picked {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{} ({})", p.nama, fmt_size(p.bytes.len())))
-                        .size(12.5)
-                        .color(theme::text()),
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{} ({})", p.nama, fmt_size(p.bytes.len())))
+                            .size(12.5)
+                            .color(theme::text()),
+                    )
+                    .truncate(),
                 );
-                if !running && ui.small_button("Hapus").clicked() {
+                if !running
+                    && ui
+                        .add(
+                            egui::Button::new("Hapus")
+                                .corner_radius(12)
+                                .min_size(egui::vec2(72.0, 36.0)),
+                        )
+                        .clicked()
+                {
                     want_clear = true;
                 }
             });
@@ -940,11 +955,21 @@ impl Tools {
             RichText::new(pick_label).size(13.0).color(theme::text()),
         )
         .corner_radius(14)
-        .min_size(egui::vec2(200.0, 44.0));
+        .min_size(egui::vec2(ui.available_width().min(220.0), 44.0));
         if ui.add_enabled(!running, btn).clicked() {
             want_pick = true;
         }
         (want_pick, want_clear)
+    }
+
+    fn chip(ui: &mut egui::Ui, selected: bool, label: &str, running: bool) -> bool {
+        ui.add_enabled(
+            !running,
+            egui::Button::selectable(selected, label)
+                .corner_radius(14)
+                .min_size(egui::vec2(88.0, 40.0)),
+        )
+        .clicked()
     }
 
     fn run_button(ui: &mut egui::Ui, label: &str, running: bool) -> bool {
@@ -1077,19 +1102,14 @@ impl Tools {
                     .color(theme::text_dim()),
             );
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 for (f, label) in [
                     (MeshFormat::Glb, "GLB"),
                     (MeshFormat::Obj, "OBJ"),
                     (MeshFormat::Fbx, "FBX"),
                 ] {
-                    if ui
-                        .add_enabled(
-                            !running,
-                            egui::Button::selectable(self.mesh_format == f, label),
-                        )
-                        .clicked()
-                    {
+                    if Self::chip(ui, self.mesh_format == f, label, running) {
                         self.mesh_format = f;
                     }
                 }
@@ -1157,15 +1177,10 @@ impl Tools {
                     .color(theme::text_dim()),
             );
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                 for p in [Preset::Fast, Preset::High, Preset::Ultra] {
-                    if ui
-                        .add_enabled(
-                            !running,
-                            egui::Button::selectable(self.img_preset == p, p.label()),
-                        )
-                        .clicked()
-                    {
+                    if Self::chip(ui, self.img_preset == p, p.label(), running) {
                         self.img_preset = p;
                     }
                 }

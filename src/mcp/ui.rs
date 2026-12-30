@@ -1024,27 +1024,55 @@ impl Editor {
                 setting_row(ui, narrow, "Kode MCP", |ui| {
                     let show_key = egui::Id::new("mcp_show_code");
                     let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
-                    let display = if code.is_empty() {
-                        if id_lang() { "(tetap kode buatanmu, tidak disimpan server)".to_string() } else { "(your own code, never stored on the server)".to_string() }
-                    } else if shown {
-                        code.clone()
-                    } else {
-                        "••••••••".to_string()
-                    };
-                    mono_pill_box(ui, &display);
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if secondary_small_btn(ui, if shown { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
-                            ui.ctx().data_mut(|d| d.insert_temp(show_key, !shown));
+                    if code.is_empty() {
+                        // Older install / auto-reclaim: the relay only keeps
+                        // a hash, so this device genuinely does not know the
+                        // code. Say so, and let the person type it once:
+                        // it is verified against the relay (no rotation)
+                        // before being stored locally for show/copy.
+                        ui.label(RichText::new(if id_lang() {
+                            "Kode MCP belum tersimpan di perangkat ini (server hanya menyimpan hash-nya, jadi tidak bisa ditampilkan dari server). Ketik kode yang kamu buat dulu, nanti dicek ke relay lalu disimpan di perangkat ini biar bisa ditampilkan/disalin. Lupa kodenya? Pakai Ganti Kode MCP di bawah."
+                        } else {
+                            "Your Kode MCP is not stored on this device yet (the server only keeps its hash, so it cannot be shown from the server). Type the code you set before; it is checked with the relay, then stored on this device so it can be shown/copied. Forgot it? Use Change Kode MCP below."
+                        }).size(11.5).color(brand_dim()));
+                        ui.add_space(6.0);
+                        let input_id = egui::Id::new("mcp_save_existing_code_input");
+                        let mut typed = ui.ctx().data(|d| d.get_temp::<String>(input_id)).unwrap_or_default();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut typed)
+                                .password(!shown)
+                                .hint_text(if id_lang() { "Kode MCP kamu" } else { "Your Kode MCP" })
+                                .desired_width(ui.available_width().min(240.0)));
+                            if secondary_small_btn(ui, if shown { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                                ui.ctx().data_mut(|d| d.insert_temp(show_key, !shown));
+                            }
+                            let busy = self.mcp.account_rx.is_some();
+                            if secondary_small_btn(ui, if id_lang() { "Cek & Simpan" } else { "Check & Save" }, touch_sized).clicked()
+                                && !busy && typed.chars().count() >= 8 {
+                                self.mcp.account_verify_and_save_code(typed.clone());
+                                typed.clear();
+                            }
+                        });
+                        if !typed.is_empty() && typed.chars().count() < 8 {
+                            ui.label(RichText::new(if id_lang() { "Kode MCP minimal 8 karakter." } else { "Kode MCP needs at least 8 characters." }).size(11.5).color(brand_dim()));
                         }
-                        if !code.is_empty() {
+                        ui.ctx().data_mut(|d| d.insert_temp(input_id, typed));
+                    } else {
+                        let display = if shown { code.clone() } else { "••••••••".to_string() };
+                        mono_pill_box(ui, &display);
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if secondary_small_btn(ui, if shown { if id_lang() { "Sembunyikan" } else { "Hide" } } else if id_lang() { "Tampilkan" } else { "Show" }, touch_sized).clicked() {
+                                ui.ctx().data_mut(|d| d.insert_temp(show_key, !shown));
+                            }
                             let lbl = if is_recently_copied(ui.ctx(), "account_code") { "Copied!" } else if id_lang() { "Salin Kode" } else { "Copy Code" };
                             if secondary_small_btn(ui, lbl, touch_sized).clicked() {
                                 copy_text(ui.ctx(), code.clone());
                                 mark_copied(ui.ctx(), "account_code");
                             }
-                        }
-                    });
+                        });
+                    }
+                    ui.add_space(4.0);
                     ui.label(RichText::new(if id_lang() {
                         "AI menyambung pakai URL + Kode MCP ini (header X-MCP-Code) + Token. Kode bisa kamu custom sendiri; kalau bocor tinggal ganti di bawah, kode lama langsung mati."
                     } else {
@@ -1229,7 +1257,14 @@ impl Editor {
                 }
             }
             if let Some(status) = self.mcp.account_status.clone() {
-                if let Some(err) = status.strip_prefix("error:") {
+                if status == "code_saved" {
+                    ui.add_space(8.0);
+                    info_banner(ui, if id_lang() {
+                        "Kode MCP cocok dan sudah disimpan di perangkat ini. Sekarang bisa ditampilkan/disalin dari panel."
+                    } else {
+                        "Kode MCP verified and stored on this device. It can now be shown/copied from the panel."
+                    });
+                } else if let Some(err) = status.strip_prefix("error:") {
                     ui.add_space(8.0);
                     warning_banner(ui, &format!("{}: {err}", if id_lang() { "Alamat tetap gagal" } else { "Stable address failed" }));
                 }

@@ -1192,41 +1192,77 @@ impl Dialog {
         // the dialog edge, and row text sits well inside its pill.
         let list = Rect::from_min_max(Pos2::new(full.min.x + DIALOG_PAD, top), Pos2::new(full.min.x + DIALOG_PAD + list_w, bottom));
         p.rect_filled(list, 14.0, c::list());
-        // Category steps shrink to fit short landscape screens (never
-        // overflow the panel) but keep a visible gap between pills.
-        let n_pages = visible.len().max(1) as f32;
-        let divider_gap = if visible.first() == Some(&RUSTUDIO_PAGE) && visible.len() > 1 { 12.0 } else { 0.0 };
-        let step = ((list.height() - 16.0 - divider_gap) / n_pages).clamp(28.0, LIST_ROW_H + LIST_GAP);
-        for (n, &i) in visible.iter().enumerate() {
-            let gap = if n > 0 { divider_gap } else { 0.0 };
-            let r = Rect::from_min_size(
-                Pos2::new(list.min.x + 8.0, list.min.y + 8.0 + n as f32 * step + gap),
-                Vec2::new(list_w - 16.0, (step - LIST_GAP).max(22.0)),
-            );
-            if n == 1 && gap > 0.0 {
-                p.hline(list.min.x + 16.0..=list.max.x - 16.0, r.min.y - gap / 2.0 - LIST_GAP / 2.0, egui::Stroke::new(1.0, c::divider()));
-            }
-            let resp = ui.interact(r, egui::Id::new(("studio_settings_page", i)), Sense::click());
-            self.hits.push((Hit::Page(i), r));
-            if i == self.page {
-                p.rect_filled(r, 12.0, c::list_sel());
-            } else if resp.hovered() {
-                p.rect_filled(r, 12.0, c::list_hover());
-            }
-            let label = match PAGES[i] {
-                "Selection" => rustudio_core::i18n::tr("page_selection"),
-                "Script Editor" => rustudio_core::i18n::tr("cat_script_editor"),
-                "Diagnostics" => rustudio_core::i18n::tr("cat_diagnostics"),
-                "Network" => rustudio_core::i18n::tr("page_network"),
-                "Physics" => rustudio_core::i18n::tr("cat_physics"),
-                "Rendering" => rustudio_core::i18n::tr("page_rendering"),
-                other => other,
-            };
-            p.text(Pos2::new(r.min.x + 16.0, r.center().y), egui::Align2::LEFT_CENTER, label, FontId::proportional(FONT), c::text());
-            if resp.clicked() && i != self.page {
-                self.page = i;
-                self.editing = None;
-            }
+        // Category sidebar scrolls (11 pages no longer fit short
+        // landscape screens; Physics/Rendering used to be cut off with
+        // no way to reach them). Fixed row height, clipped to the panel,
+        // active page scrolled into view whenever it changes.
+        let page_changed_key = egui::Id::new("studio_settings_sidebar_page");
+        let last_page = ui.ctx().data(|d| d.get_temp::<usize>(page_changed_key));
+        let scroll_to_active = last_page != Some(self.page);
+        ui.ctx().data_mut(|d| d.insert_temp(page_changed_key, self.page));
+        let mut sidebar_child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(list.shrink(8.0))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        sidebar_child.set_clip_rect(list);
+        let mut clicked_page: Option<usize> = None;
+        let mut sidebar_hits: Vec<(Hit, Rect)> = Vec::new();
+        egui::ScrollArea::vertical()
+            .id_salt("studio_settings_sidebar")
+            .auto_shrink([false, false])
+            .show(&mut sidebar_child, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, LIST_GAP);
+                for (n, &i) in visible.iter().enumerate() {
+                    if n == 1 && visible.first() == Some(&RUSTUDIO_PAGE) {
+                        let (dr, _) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 12.0),
+                            Sense::hover(),
+                        );
+                        ui.painter().hline(
+                            dr.min.x + 8.0..=dr.max.x - 8.0,
+                            dr.center().y,
+                            egui::Stroke::new(1.0, c::divider()),
+                        );
+                    }
+                    let (r, resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), LIST_ROW_H - LIST_GAP),
+                        Sense::click(),
+                    );
+                    sidebar_hits.push((Hit::Page(i), r));
+                    if i == self.page {
+                        ui.painter().rect_filled(r, 12.0, c::list_sel());
+                        if scroll_to_active {
+                            resp.scroll_to_me(Some(egui::Align::Center));
+                        }
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r, 12.0, c::list_hover());
+                    }
+                    let label = match PAGES[i] {
+                        "Selection" => rustudio_core::i18n::tr("page_selection"),
+                        "Script Editor" => rustudio_core::i18n::tr("cat_script_editor"),
+                        "Diagnostics" => rustudio_core::i18n::tr("cat_diagnostics"),
+                        "Network" => rustudio_core::i18n::tr("page_network"),
+                        "Physics" => rustudio_core::i18n::tr("cat_physics"),
+                        "Rendering" => rustudio_core::i18n::tr("page_rendering"),
+                        other => other,
+                    };
+                    ui.painter().text(
+                        Pos2::new(r.min.x + 16.0, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        FontId::proportional(FONT),
+                        c::text(),
+                    );
+                    if resp.clicked() && i != self.page {
+                        clicked_page = Some(i);
+                    }
+                }
+            });
+        self.hits.extend(sidebar_hits);
+        if let Some(i) = clicked_page {
+            self.page = i;
+            self.editing = None;
         }
 
         let grid = Rect::from_min_max(Pos2::new(list.max.x + 12.0, top), Pos2::new(full.max.x - DIALOG_PAD, bottom));

@@ -4248,6 +4248,20 @@ impl AssetStore {
         self.memory_bytes = 0;
     }
 
+    /// Opening a place retries assets that failed earlier in this
+    /// session. A momentary network failure (bad signal while the map
+    /// opened) used to negative-cache textures/meshes for the whole
+    /// process: reopening the place never retried, only an app restart
+    /// or re-login did. Refusals (private assets) stay refused; they
+    /// are re-checked on login/account/place-context change as before.
+    pub fn retry_failed_on_place_open(&mut self) {
+        if self.failed.is_empty() {
+            return;
+        }
+        self.deferred.extend(self.failed.drain().map(|(a, _)| a));
+        self.retry_epoch = self.retry_epoch.wrapping_add(1);
+    }
+
     /// Bytes currently retained in `AssetStore::memory`.
     pub fn memory_bytes(&self) -> usize {
         self.memory_bytes
@@ -4388,7 +4402,12 @@ impl AssetStore {
                         None => download_public_batched(a.id),
                     };
                     let bytes = res.map_err(|error| download_error(a.id, error))?;
-                    write_cache_file(&cache_path(a), &bytes).map_err(|e| e.to_string())?;
+                    // A full disk must not fail a download that already
+                    // succeeded: keep the bytes, skip the cache (same
+                    // policy as the public/matpack cache paths).
+                    if let Err(e) = write_cache_file(&cache_path(a), &bytes) {
+                        log::warn!("asset {} downloaded but not cached: {e}", a.id);
+                    }
                     Ok(bytes)
                 })
                 .map(|_| ());

@@ -285,18 +285,15 @@ impl Feedback {
             .inner_margin(egui::Margin::symmetric(16, 14));
         glass.show(ui, |ui| {
             ui.set_width((w - 34.0).max(200.0));
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(self.jenis == Jenis::Bug, "Lapor Bug")
-                    .clicked()
-                {
-                    self.jenis = Jenis::Bug;
-                }
-                if ui
-                    .selectable_label(self.jenis == Jenis::Saran, "Saran")
-                    .clicked()
-                {
-                    self.jenis = Jenis::Saran;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                for (jenis, label) in [(Jenis::Bug, "Lapor Bug"), (Jenis::Saran, "Saran")] {
+                    let chip = egui::Button::selectable(self.jenis == jenis, label)
+                        .corner_radius(14)
+                        .min_size(egui::vec2(112.0, 40.0));
+                    if ui.add_enabled(!sending, chip).clicked() {
+                        self.jenis = jenis;
+                    }
                 }
             });
             ui.add_space(10.0);
@@ -323,13 +320,25 @@ impl Feedback {
             // Lampiran yang sudah dipilih + tombol hapus per file.
             let mut remove: Option<usize> = None;
             for (i, l) in self.lampiran.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("{} ({})", l.nama, fmt_size(l.bytes.len())))
-                            .size(12.5)
-                            .color(theme::text()),
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{} ({})", l.nama, fmt_size(l.bytes.len())))
+                                .size(12.5)
+                                .color(theme::text()),
+                        )
+                        .truncate(),
                     );
-                    if !sending && ui.small_button("Hapus").clicked() {
+                    if !sending
+                        && ui
+                            .add(
+                                egui::Button::new("Hapus")
+                                    .corner_radius(12)
+                                    .min_size(egui::vec2(72.0, 36.0)),
+                            )
+                            .clicked()
+                    {
                         remove = Some(i);
                     }
                 });
@@ -338,12 +347,13 @@ impl Feedback {
             if let Some(i) = remove {
                 self.lampiran.remove(i);
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
                 let lampir = egui::Button::new(
                     RichText::new("Lampirkan foto/video").size(13.0).color(theme::text()),
                 )
                 .corner_radius(14)
-                .min_size(egui::vec2(200.0, 44.0));
+                .min_size(egui::vec2(ui.available_width().min(220.0), 44.0));
                 if ui.add_enabled(!sending, lampir).clicked() {
                     *pick_requested = true;
                 }

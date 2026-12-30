@@ -1267,6 +1267,9 @@ impl Game {
 
         // Reload on demand from disk or studio_vfs, not the previous place's working set.
         self.assets.trim_memory();
+        // Reopening a place retries assets that failed earlier this
+        // session (e.g. textures lost to a momentary network failure).
+        self.assets.retry_failed_on_place_open();
 
         rustudio_core::heap::trim();
     }

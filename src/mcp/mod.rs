@@ -822,6 +822,28 @@ impl Mcp {
         });
     }
 
+    /// Verify the person's existing Kode MCP against the relay and, only
+    /// when accepted, store it locally (settings, same file as the token)
+    /// so the panel can show/copy it. Nothing rotates; the code is sent
+    /// only as the X-MCP-Code header of a normal MCP initialize, exactly
+    /// like an AI client connecting.
+    pub fn account_verify_and_save_code(&mut self, code: String) {
+        if self.settings.account_user_id == 0
+            || self.settings.account_slug.is_empty()
+            || self.account_rx.is_some()
+        {
+            return;
+        }
+        let slug = self.settings.account_slug.clone();
+        let token = self.settings.token.clone();
+        self.account_status = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(account_registry::verify_code(&slug, &token, &code));
+        });
+    }
+
     /// v14: rotate the account token via the relay (endpoint + code stay).
     pub fn account_regenerate(&mut self) {
         if self.settings.account_user_id == 0 || self.account_rx.is_some() {
@@ -845,6 +867,11 @@ impl Mcp {
         self.account_rx = None;
         match result {
             account_registry::AccountResult::Adopted { user_id, slug, token, code, created, .. } => {
+                // A different account auto-reclaimed on this install must
+                // never inherit the previous account's locally saved code.
+                if self.settings.account_user_id != user_id && code.is_none() {
+                    self.settings.account_code.clear();
+                }
                 self.settings.account_user_id = user_id;
                 self.settings.account_slug = slug.clone();
                 self.settings.session_id = format!("u_{slug}");
@@ -858,6 +885,12 @@ impl Mcp {
                 self.account_status = Some(if created { "claimed".into() } else { "adopted".into() });
                 self.save_settings();
                 self.retry();
+                true
+            }
+            account_registry::AccountResult::CodeVerified { code } => {
+                self.settings.account_code = code;
+                self.account_status = Some("code_saved".into());
+                self.save_settings();
                 true
             }
             account_registry::AccountResult::AutoFailed { error, .. } => {
