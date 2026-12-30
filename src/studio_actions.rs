@@ -1584,7 +1584,12 @@ impl Editor {
         let doc = &self.game.doc;
         let name = if doc.title.is_empty() { "Untitled" } else { &doc.title };
         let dirty = if doc.dirty() { "• " } else { "" };
-        format!("{dirty}{name}{details} - Syaa Studio")
+        let recovered = if self.autosave.is_recovered(doc.id) {
+            format!(" · {}", self.autosave.recovered_label())
+        } else {
+            String::new()
+        };
+        format!("{dirty}{name}{recovered}{details} - Syaa Studio")
     }
 
     /// The menu bar: Studio's menus in Studio's order.

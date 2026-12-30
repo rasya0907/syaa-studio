@@ -21,6 +21,9 @@
 //!   in-flight background write for that document). Recovering a file restores its
 //!   original path/cloud metadata, marks it dirty, and adopts the recovery file
 //!   until the user saves or cleanly closes it.
+//! - **Syaa Studio mobile:** on Android/iOS the interval is capped at 60s and
+//!   the recovery prompt speaks Indonesian by default; a recovered place
+//!   keeps a visible "Hasil pulihan" mark until the user saves it for real.
 //! - **Studio Settings parity:** wired to `Studio["Auto-Recovery Enabled"]`
 //!   (default `true`) and `Studio["Auto-Recovery Interval (Minutes)"]` (default `5`),
 //!   plus `File > Open Auto Saves`.
@@ -46,6 +49,11 @@ const STALE_TMP_SECS: u64 = 60 * 60;
 const SAVED_BADGE_SECS: u64 = 4;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Indonesian is Syaa Studio's default UI language (same rule as the MCP panel).
+fn id_lang() -> bool {
+    rustudio_core::i18n::language_id() != "en"
+}
 
 /// Metadata stored alongside each recovery file in `<AutoSaves>/.meta/<id>.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,9 +125,11 @@ impl RecoveryEntry {
         if self.meta.is_none() {
             return self.data_path.display().to_string();
         }
-        match self.kind {
-            DocKind::Place => "Unsaved local place".to_string(),
-            DocKind::Model => "Unsaved local model".to_string(),
+        match (self.kind, id_lang()) {
+            (DocKind::Place, true) => "Place lokal belum kesimpan".to_string(),
+            (DocKind::Model, true) => "Model lokal belum kesimpan".to_string(),
+            (DocKind::Place, false) => "Unsaved local place".to_string(),
+            (DocKind::Model, false) => "Unsaved local model".to_string(),
         }
     }
 }
@@ -159,6 +169,10 @@ pub struct AutoSaveState {
     #[cfg(not(target_arch = "wasm32"))]
     pending_play_checkpoint: bool,
     cancelled_entries: HashSet<String>,
+    /// Document restored from a recovery file and not yet saved for real.
+    /// Drives the "Hasil pulihan" mark in the tab/title/status bar.
+    recovered_doc_id: Option<u64>,
+    recovered_at_unix: Option<u64>,
     pub pending_recoveries: Vec<RecoveryEntry>,
     pub recovery_prompt_open: bool,
     pub browser_open: bool,
@@ -189,6 +203,8 @@ impl AutoSaveState {
             #[cfg(not(target_arch = "wasm32"))]
             pending_play_checkpoint: false,
             cancelled_entries: HashSet::new(),
+            recovered_doc_id: None,
+            recovered_at_unix: None,
             pending_recoveries: Vec::new(),
             recovery_prompt_open: false,
             browser_open: false,
@@ -228,6 +244,8 @@ impl AutoSaveState {
             in_flight: None,
             pending_play_checkpoint: false,
             cancelled_entries: HashSet::new(),
+            recovered_doc_id: None,
+            recovered_at_unix: None,
             pending_recoveries: Vec::new(),
             recovery_prompt_open: false,
             browser_open: false,
@@ -265,14 +283,31 @@ impl AutoSaveState {
             return None;
         }
         if self.is_saving() {
-            return Some("Auto-saving…");
+            return Some(if id_lang() { "Auto-save…" } else { "Auto-saving…" });
+        }
+        if self.recovered_doc_id.is_some() {
+            return Some(self.recovered_label());
         }
         if let Some(at) = self.last_autosave_at {
             if at.elapsed() <= Duration::from_secs(SAVED_BADGE_SECS) {
-                return Some("Auto-saved");
+                return Some(if id_lang() { "Auto-save beres" } else { "Auto-saved" });
             }
         }
         None
+    }
+
+    /// Whether `doc_id` is a recovered place that has not been saved yet.
+    pub fn is_recovered(&self, doc_id: u64) -> bool {
+        self.recovered_doc_id == Some(doc_id)
+    }
+
+    /// Short mark shown on a recovered place until its first real save.
+    pub fn recovered_label(&self) -> &'static str {
+        if id_lang() {
+            "Hasil pulihan · belum kesimpan"
+        } else {
+            "Recovered · unsaved"
+        }
     }
 
     /// Refreshes the in-app Auto Saves browser list from disk.
@@ -294,6 +329,10 @@ impl AutoSaveState {
     /// Removes the now-stale auto-recovery snapshot so a later crash without
     /// new edits will not offer an older copy.
     pub fn on_manual_save(&mut self, doc_id: u64) {
+        if self.recovered_doc_id == Some(doc_id) {
+            self.recovered_doc_id = None;
+            self.recovered_at_unix = None;
+        }
         if self.tracked_doc_id == Some(doc_id) || self.active_entry.is_some() {
             self.clear_active_files();
         }
@@ -321,6 +360,8 @@ impl AutoSaveState {
     /// Called when the current document is cleanly replaced or closed
     /// (after saving or explicit user confirmation to discard).
     pub fn on_document_closed(&mut self) {
+        self.recovered_doc_id = None;
+        self.recovered_at_unix = None;
         self.clear_active_files();
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -358,6 +399,8 @@ impl AutoSaveState {
     /// remains protected if the app crashes again before the user saves, and
     /// is automatically cleaned up once saved or cleanly closed.
     pub fn adopt_recovered(&mut self, doc_id: u64, doc_rev: u64, entry: &RecoveryEntry) {
+        self.recovered_doc_id = Some(doc_id);
+        self.recovered_at_unix = Some(entry.saved_at_unix);
         self.tracked_doc_id = Some(doc_id);
         self.dirty_since = None;
         self.last_autosaved_rev = Some(doc_rev);
@@ -435,7 +478,13 @@ pub fn autosave_interval() -> Duration {
         }
     }
     let mins = crate::studio_settings::auto_recovery_interval_minutes().max(1);
-    Duration::from_secs(u64::from(mins) * 60)
+    let secs = u64::from(mins) * 60;
+    // A phone can crash, drop, or be killed by the OS at any moment, so on
+    // Android/iOS never wait longer than 60s between recovery snapshots,
+    // whatever the (desktop-oriented) minutes setting says.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let secs = secs.min(60);
+    Duration::from_secs(secs)
 }
 
 /// Opens the AutoSaves folder in the system file manager.
@@ -875,15 +924,28 @@ impl Editor {
                 let doc_id = self.game.doc.id;
                 let doc_rev = self.game.doc.revision;
                 self.autosave.adopt_recovered(doc_id, doc_rev, &entry);
-                self.info(format!(
-                    "Recovered '{title}' from Auto-Recovery ({n} instances) — press Ctrl+S to save"
-                ));
+                if id_lang() {
+                    self.info(format!(
+                        "Place '{title}' hasil pulihan ({n} instance) — simpan resmi biar tanda pulihannya hilang"
+                    ));
+                } else {
+                    self.info(format!(
+                        "Recovered '{title}' from Auto-Recovery ({n} instances) — press Ctrl+S to save"
+                    ));
+                }
             }
             Err(err) => {
-                self.error(format!(
-                    "Could not recover '{}': {err}",
-                    entry.data_path.display()
-                ));
+                if id_lang() {
+                    self.error(format!(
+                        "Gagal memulihkan '{}': {err}",
+                        entry.data_path.display()
+                    ));
+                } else {
+                    self.error(format!(
+                        "Could not recover '{}': {err}",
+                        entry.data_path.display()
+                    ));
+                }
             }
         }
     }
@@ -932,13 +994,23 @@ impl Editor {
                     })
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new("Recover Unsaved Work")
-                                .size(18.0)
-                                .strong()
-                                .color(theme::text()),
+                            RichText::new(if id_lang() {
+                                "Project belum kesimpan ditemukan"
+                            } else {
+                                "Recover Unsaved Work"
+                            })
+                            .size(18.0)
+                            .strong()
+                            .color(theme::text()),
                         );
                         ui.add_space(4.0);
-                        let sub = if count == 1 {
+                        let sub = if id_lang() {
+                            if count == 1 {
+                                "1 project belum kesimpan keamanin dari sesi yang nggak nutup bersih (crash/HP mati). Pulihkan atau buang?".to_string()
+                            } else {
+                                format!("{count} project belum kesimpan keamanin dari sesi yang nggak nutup bersih (crash/HP mati). Pulihkan atau buang?")
+                            }
+                        } else if count == 1 {
                             "1 unsaved file was preserved from a session that did not close cleanly."
                                 .to_string()
                         } else {
@@ -964,9 +1036,12 @@ impl Editor {
                                     let (badge_text, badge_col) = if entry.cloud().is_some() {
                                         ("Roblox", theme::accent())
                                     } else if entry.original_path().is_some() {
-                                        ("Local", theme::accent())
+                                        (if id_lang() { "Lokal" } else { "Local" }, theme::accent())
                                     } else {
-                                        ("Unsaved", theme::warn())
+                                        (
+                                            if id_lang() { "Belum kesimpan" } else { "Unsaved" },
+                                            theme::warn(),
+                                        )
                                     };
                                     let act = paint_recovery_card(
                                         ui,
@@ -977,9 +1052,14 @@ impl Editor {
                                         CardStyle {
                                             can_recover: true,
                                             can_delete: true,
+                                            recover_label: if id_lang() { "Pulihkan" } else { "Recover" },
                                             recover_disabled_tip: "",
-                                            delete_label: "Discard",
-                                            delete_tip: "Discard recovery file permanently",
+                                            delete_label: if id_lang() { "Buang" } else { "Discard" },
+                                            delete_tip: if id_lang() {
+                                                "Buang file pulihan ini permanen"
+                                            } else {
+                                                "Discard recovery file permanently"
+                                            },
                                         },
                                     );
                                     if act.recover {
@@ -1005,7 +1085,7 @@ impl Editor {
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
                                 let keep_btn = egui::Button::new(
-                                    RichText::new("Keep for Later")
+                                    RichText::new(if id_lang() { "Nanti saja" } else { "Keep for Later" })
                                         .size(12.5)
                                         .color(theme::text()),
                                 )
@@ -1015,9 +1095,11 @@ impl Editor {
                                 .min_size(egui::vec2(108.0, 30.0));
                                 if ui
                                     .add(keep_btn)
-                                    .on_hover_text(
-                                        "Dismiss this prompt and keep files in File > Open Auto Saves",
-                                    )
+                                    .on_hover_text(if id_lang() {
+                                        "Tutup popup ini, file-nya tetap ada di File > Open Auto Saves"
+                                    } else {
+                                        "Dismiss this prompt and keep files in File > Open Auto Saves"
+                                    })
                                     .clicked()
                                 {
                                     keep_for_later = true;
@@ -1026,7 +1108,7 @@ impl Editor {
                                 if count > 1 {
                                     ui.add_space(6.0);
                                     let disc_btn = egui::Button::new(
-                                        RichText::new("Discard All")
+                                        RichText::new(if id_lang() { "Buang semua" } else { "Discard All" })
                                             .size(12.5)
                                             .color(theme::error()),
                                     )
@@ -1049,7 +1131,11 @@ impl Editor {
                                         if ui
                                             .add(
                                                 egui::Button::new(
-                                                    RichText::new("Open Auto Saves Folder ↗")
+                                                    RichText::new(if id_lang() {
+                                                        "Buka folder Auto Saves ↗"
+                                                    } else {
+                                                        "Open Auto Saves Folder ↗"
+                                                    })
                                                         .size(12.0)
                                                         .color(theme::accent()),
                                                 )
@@ -1068,7 +1154,11 @@ impl Editor {
 
         if open_dir_clicked {
             if let Err(err) = open_folder(&self.autosave.root) {
-                self.error(format!("Could not open Auto Saves folder: {err}"));
+                if id_lang() {
+                    self.error(format!("Gagal buka folder Auto Saves: {err}"));
+                } else {
+                    self.error(format!("Could not open Auto Saves folder: {err}"));
+                }
             }
         }
         if let Some(entry) = recover_entry {
@@ -1371,6 +1461,7 @@ impl Editor {
                                             CardStyle {
                                                 can_recover: !locked && !entry.is_current_session,
                                                 can_delete: !locked,
+                                                recover_label: if id_lang() { "Pulihkan" } else { "Recover" },
                                                 recover_disabled_tip: if entry.is_current_session {
                                                     "This is the auto-save for the currently open place"
                                                 } else {
@@ -1521,6 +1612,7 @@ impl Editor {
 struct CardStyle {
     can_recover: bool,
     can_delete: bool,
+    recover_label: &'static str,
     recover_disabled_tip: &'static str,
     delete_label: &'static str,
     delete_tip: &'static str,
@@ -1629,11 +1721,11 @@ fn paint_recovery_card(
                         theme::text_dim()
                     };
                     let rec_btn = egui::Button::new(
-                        RichText::new("Recover").strong().size(12.0).color(rec_fg),
+                        RichText::new(style.recover_label).strong().size(12.0).color(rec_fg),
                     )
                     .fill(rec_fill)
                     .corner_radius(egui::CornerRadius::same(4))
-                    .min_size(egui::vec2(72.0, 26.0));
+                    .min_size(egui::vec2(84.0, 26.0));
                     if ui
                         .add_enabled(style.can_recover, rec_btn)
                         .on_disabled_hover_text(style.recover_disabled_tip)
@@ -1690,7 +1782,11 @@ fn paint_recovery_card(
                                 format_bytes(entry.byte_size),
                             );
                             if let Some(n) = entry.instance_count {
-                                meta_line.push_str(&format!(" · {n} instances"));
+                                if id_lang() {
+                                    meta_line.push_str(&format!(" · {n} instance"));
+                                } else {
+                                    meta_line.push_str(&format!(" · {n} instances"));
+                                }
                             }
                             ui.add(
                                 egui::Label::new(
@@ -2158,7 +2254,17 @@ fn format_bytes(n: u64) -> String {
 
 fn format_relative_age(now_unix: u64, saved_unix: u64) -> String {
     let diff = now_unix.saturating_sub(saved_unix);
-    if diff < 60 {
+    if id_lang() {
+        if diff < 60 {
+            "baru saja".to_string()
+        } else if diff < 3600 {
+            format!("{} menit lalu", diff / 60)
+        } else if diff < 86400 {
+            format!("{} jam lalu", diff / 3600)
+        } else {
+            format!("{} hari lalu", diff / 86400)
+        }
+    } else if diff < 60 {
         "just now".to_string()
     } else if diff < 3600 {
         let m = diff / 60;
@@ -2574,5 +2680,34 @@ mod tests {
         assert_eq!(sanitize_title_stem("My Cool Place.rbxl"), "My_Cool_Place");
         assert_eq!(sanitize_title_stem("foo/bar:baz?.rbxlx"), "foo_bar_baz");
         assert_eq!(sanitize_title_stem("   "), "Untitled");
+    }
+
+    #[test]
+    fn recovered_mark_stays_until_real_save() {
+        let mut st = AutoSaveState::disabled();
+        st.enabled = true;
+        let entry = RecoveryEntry {
+            data_path: PathBuf::from("/tmp/Castle_AutoRecovery.rbxl"),
+            meta_path: None,
+            meta: None,
+            title: "Castle".into(),
+            kind: DocKind::Place,
+            saved_at_unix: 1_700_000_000,
+            byte_size: 10,
+            instance_count: None,
+            owner_alive: false,
+            is_current_session: false,
+            dismissed: false,
+        };
+        st.adopt_recovered(7, 3, &entry);
+        assert!(st.is_recovered(7));
+        assert!(!st.is_recovered(8));
+        assert!(st.status_badge().is_some());
+        // Saving some other document must not clear the mark.
+        st.on_manual_save(8);
+        assert!(st.is_recovered(7));
+        // The first real save of the recovered place clears it.
+        st.on_manual_save(7);
+        assert!(!st.is_recovered(7));
     }
 }

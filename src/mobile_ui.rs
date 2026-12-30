@@ -13028,7 +13028,12 @@ impl Editor {
                         ui.set_width(inner_w);
                         // Header: elided place title + close button.
                         let dirty = if self.game.doc.dirty() { " •" } else { "" };
-                        let title_full = format!("{}{dirty}", self.game.doc.title);
+                        let recovered = if self.autosave.is_recovered(self.game.doc.id) {
+                            format!(" · {}", self.autosave.recovered_label())
+                        } else {
+                            String::new()
+                        };
+                        let title_full = format!("{}{dirty}{recovered}", self.game.doc.title);
                         let mut close_header = false;
                         ui.horizontal(|ui| {
                             let title_w = (inner_w - 34.0).max(80.0);

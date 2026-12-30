@@ -4610,6 +4610,8 @@ impl Editor {
             ui.separator();
             let (icon, col) = if self.autosave.is_saving() {
                 ("device-floppy", theme::accent())
+            } else if self.autosave.is_recovered(self.game.doc.id) {
+                ("history", theme::warn())
             } else {
                 ("check", theme::success())
             };
@@ -4982,11 +4984,14 @@ impl TabViewer for Viewer<'_> {
             // Studio's document tab: the place's name.
             Tab::Viewport => {
                 let status = self.ed.game.play_status();
-                let title = if status.is_some() && self.ed.game.is_multi_window() {
+                let mut title = if status.is_some() && self.ed.game.is_multi_window() {
                     format!("{} (Server)", play_place_title(&self.ed.game.doc.title))
                 } else {
                     self.ed.game.doc.title.clone()
                 };
+                if self.ed.autosave.is_recovered(self.ed.game.doc.id) {
+                    title = format!("{title} · {}", self.ed.autosave.recovered_label());
+                }
                 match status {
                     Some(s) => RichText::new(format!("{title} — {s}")).color(theme::accent()).into(),
                     None => title.into(),
