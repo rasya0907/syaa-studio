@@ -29,9 +29,9 @@ workflows:
           IOS_BUILD_NUMBER=$BUILD_NUMBER tools/ios/bundle.sh
       - name: Verify bundle
         script: |
-          IPA=$(ls target/ios/rustudio-*-ios.ipa | head -n 1)
+          IPA=$(ls target/ios/syaa-studio-*-ios.ipa | head -n 1)
           test -f "$IPA"
-          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Rustudio'
-          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Info.plist'
+          unzip -l "$IPA" | grep -q 'Payload/Syaa Studio.app/Syaa Studio'
+          unzip -l "$IPA" | grep -q 'Payload/Syaa Studio.app/Info.plist'
     artifacts:
       - target/ios/*.ipa
