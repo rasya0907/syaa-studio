@@ -1007,13 +1007,26 @@ impl crate::app::Editor {
         if !any_transport {
             return;
         }
+        // Crash guard: an AI (or a stuck client retrying) must not grow
+        // the job queue without bound in memory. Excess calls are
+        // refused at once with an honest error; the AI can retry.
+        const MAX_QUEUED: usize = 64;
+        let mut incoming: Vec<Job> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(s) = &self.mcp.server {
-            self.mcp.queued.extend(s.jobs.try_iter());
+            incoming.extend(s.jobs.try_iter());
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         if let Some(w) = &mut self.mcp.web {
-            self.mcp.queued.extend(w.drain_jobs());
+            incoming.extend(w.drain_jobs());
+        }
+        for job in incoming {
+            if self.mcp.queued.len() + self.mcp.confirm.len() + self.mcp.pending.len() >= MAX_QUEUED {
+                let act = self.mcp.log_start(&job);
+                self.mcp_finish(job.reply, act, ToolResult::error("Syaa Studio already has 64 MCP calls queued or running; this call was refused to protect the app. Wait for earlier calls to finish, then retry."));
+            } else {
+                self.mcp.queued.push_back(job);
+            }
         }
         // ANR guard: tools run on the UI thread, so a burst of heavy calls
         // (get_tree/grep/list_scripts/screenshot on a large Live place,
@@ -1059,7 +1072,11 @@ impl crate::app::Editor {
                 continue;
             }
             polled += 1;
-            match self.mcp_poll(&mut p.op, ctx) {
+            // A panic in one op must not take the whole app down with it
+            // (the person just sees Syaa Studio vanish). Answer that call
+            // with an honest error and keep the editor alive.
+            let polled_result = rustudio_core::crash::recoverable(|| self.mcp_poll(&mut p.op, ctx));
+            match polled_result.unwrap_or_else(|_| Some(ToolResult::error("That MCP operation hit an internal error and was stopped; Syaa Studio stayed open. Check the place state (session_info / get_tree) before retrying, as the operation may have partly applied."))) {
                 Some(r) => self.mcp_finish(p.reply, p.act, r),
                 None if Instant::now() > p.deadline => {
                     let r = self.mcp_timeout(&p.op);
@@ -1088,16 +1105,19 @@ impl crate::app::Editor {
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
         // A new tool call ends any AI typing session with the exact
         // final source first (v15.2), so reads/play see final code.
-        self.mcp_typing_finish();
+        let _ = rustudio_core::crash::recoverable(|| self.mcp_typing_finish());
         self.mcp.presence.current_client = job.client.clone();
         self.mcp_presence_note(ctx, &job);
-        let step = self.mcp_call(ctx, &job.tool, &job.args);
+        // Same crash guard as the poll loop: a tool panic becomes an
+        // error answer, not the app disappearing under the person.
+        let step = rustudio_core::crash::recoverable(|| self.mcp_call(ctx, &job.tool, &job.args))
+            .unwrap_or_else(|_| Step::Done(ToolResult::error("That MCP tool hit an internal error and was stopped; Syaa Studio stayed open. Check the place state (session_info / get_tree) before retrying, as the call may have partly applied.")));
         match step {
             Step::Done(r) => {
                 // Note again after the call so a just-created instance
                 // resolves and the cursor lands on it, not its parent.
                 if !r.is_error {
-                    self.mcp_presence_note(ctx, &job);
+                    let _ = rustudio_core::crash::recoverable(|| self.mcp_presence_note(ctx, &job));
                 }
                 self.mcp_finish(job.reply, act, r)
             }

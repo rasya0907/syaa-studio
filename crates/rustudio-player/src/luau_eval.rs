@@ -74,7 +74,9 @@ pub fn poll(lua: &Lua, id: u64) -> Option<J> {
     }
     let _ = lua.unset_named_registry_value(&key(id));
     let ok = sink.raw_get::<bool>("ok").unwrap_or(false);
-    let n = sink.raw_get::<i64>("n").unwrap_or(0).max(0) as usize;
+    // Cap returned values: a chunk returning a million values must not
+    // serialise them all on the UI thread.
+    let n = (sink.raw_get::<i64>("n").unwrap_or(0).max(0) as usize).min(100);
     let values: Option<Table> = sink.raw_get("values").ok();
     let list: Vec<Value> = (1..=n).map(|i| values.as_ref().and_then(|t| t.raw_get(i).ok()).unwrap_or(Value::Nil)).collect();
     if ok {
@@ -113,7 +115,14 @@ pub fn to_json(lua: &Lua, v: &Value, depth: usize, seen: &mut Vec<*const std::ff
         Value::Integer(i) => json!(i),
         Value::Number(n) if n.is_finite() => json!(n),
         Value::Number(n) => J::String(n.to_string()),
-        Value::String(s) => J::String(s.to_string_lossy()),
+        Value::String(s) => {
+            let mut s = s.to_string_lossy();
+            if s.len() > 65_536 {
+                s.truncate(s.floor_char_boundary(65_536));
+                s.push('…');
+            }
+            J::String(s)
+        }
         Value::Table(t) => {
             let ptr = t.to_pointer();
             if depth >= MAX_DEPTH || seen.contains(&ptr) {
@@ -127,6 +136,12 @@ pub fn to_json(lua: &Lua, v: &Value, depth: usize, seen: &mut Vec<*const std::ff
             for pair in t.pairs::<Value, Value>() {
                 let Ok((k, val)) = pair else { continue };
                 count += 1;
+                if count > MAX_ITEMS * 10 {
+                    // Stop walking a giant table; what is kept is capped
+                    // anyway, and the walk itself is UI-thread time.
+                    sequence = false;
+                    break;
+                }
                 if !matches!(k, Value::Integer(i) if i >= 1 && (i as usize) <= len) {
                     sequence = false;
                 }

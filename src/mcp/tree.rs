@@ -195,11 +195,20 @@ pub fn list(doc: &Document, root: Ref, q: &TreeQuery) -> J {
 
 /// A property value as JSON (project-file form), else its debug text.
 pub fn value_json(class: &str, prop: &str, v: &Variant) -> J {
-    rustudio_core::project_values::to_json(class, prop, v).unwrap_or_else(|| {
-        let mut s = format!("{v:?}");
-        clip_text(&mut s, 400);
-        J::String(s)
-    })
+    match rustudio_core::project_values::to_json(class, prop, v) {
+        // A giant string property must not become a giant JSON result
+        // serialised on the UI thread.
+        Some(J::String(mut s)) => {
+            clip_text(&mut s, 8192);
+            J::String(s)
+        }
+        Some(other) => other,
+        None => {
+            let mut s = format!("{v:?}");
+            clip_text(&mut s, 400);
+            J::String(s)
+        }
+    }
 }
 
 /// An attribute's value as JSON: the plain shape for the common types
@@ -207,7 +216,11 @@ pub fn value_json(class: &str, prop: &str, v: &Variant) -> J {
 /// debug text.
 pub fn attribute_json(v: &Variant) -> J {
     match v {
-        Variant::String(s) => json!(s),
+        Variant::String(s) => {
+            let mut s = s.clone();
+            clip_text(&mut s, 4096);
+            json!(s)
+        }
         Variant::Bool(b) => json!(b),
         Variant::Float64(n) => json!(n),
         Variant::Float32(n) => json!(n),
@@ -221,7 +234,11 @@ pub fn attribute_json(v: &Variant) -> J {
         Variant::NumberRange(r) => json!([r.min, r.max]),
         Variant::BrickColor(b) => json!(b.to_string()),
         Variant::CFrame(c) => json!([c.position.x, c.position.y, c.position.z, c.orientation.x.x, c.orientation.x.y, c.orientation.x.z, c.orientation.y.x, c.orientation.y.y, c.orientation.y.z, c.orientation.z.x, c.orientation.z.y, c.orientation.z.z]),
-        other => json!({ format!("{:?}", other.ty()): format!("{other:?}") }),
+        other => {
+            let mut s = format!("{other:?}");
+            clip_text(&mut s, 400);
+            json!({ format!("{:?}", other.ty()): s })
+        }
     }
 }
 

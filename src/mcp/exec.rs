@@ -400,7 +400,7 @@ impl Editor {
         let mut props = serde_json::Map::new();
         let mut attributes = J::Null;
         let mut tags = J::Null;
-        let wanted: Option<Vec<String>> = a.get("properties").and_then(|p| p.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+        let wanted: Option<Vec<String>> = a.get("properties").and_then(|p| p.as_array()).map(|v| v.iter().take(256).filter_map(|x| x.as_str().map(String::from)).collect());
         match &wanted {
             Some(names) => {
                 for n in names {
@@ -544,6 +544,9 @@ impl Editor {
             (full, name, text)
         };
 
+        if src.len() > 2 * 1024 * 1024 {
+            return Err(format!("That source is {} bytes; get_bytecode compiles synchronously on the UI thread and is capped at 2 MiB. Split the script or read it with get_source.", src.len()));
+        }
         let mode = s(a, "mode").unwrap_or("bytecode");
         if !matches!(mode, "bytecode" | "remarks" | "ir" | "asm" | "hex") {
             return Err(format!(
@@ -658,7 +661,7 @@ impl Editor {
         let is_header = |line: &str| {
             line.starts_with("Function ") || line.starts_with("; function ")
         };
-        let functions: Vec<&str> = raw_text.lines().filter(|l| is_header(l)).collect();
+        let functions: Vec<&str> = raw_text.lines().filter(|l| is_header(l)).take(500).collect();
 
         let filtered_lines: Vec<&str> = if let Some(fn_q) = s(a, "function").map(str::trim).filter(|q| !q.is_empty()) {
             let needle = fn_q.to_ascii_lowercase();
@@ -677,7 +680,7 @@ impl Editor {
             raw_text.lines().collect()
         };
 
-        let max_lines = num(a, "max_lines").map_or(400, |n| (n.round() as usize).clamp(1, 10000));
+        let max_lines = num(a, "max_lines").map_or(400, |n| (n.round() as usize).clamp(1, 2000));
         let total_lines = filtered_lines.len();
         let truncated = total_lines > max_lines;
         let output = filtered_lines
@@ -805,8 +808,15 @@ impl Editor {
         let mut total = 0usize;
         let mut total_lines = 0usize;
         let mut items = Vec::new();
+        let mut visited = 0usize;
+        let mut truncated = false;
         let mut stack: Vec<Ref> = vec![root];
         while let Some(r) = stack.pop() {
+            visited += 1;
+            if visited > 400_000 {
+                truncated = true;
+                break;
+            }
             let Some(inst) = doc.dom.get_by_ref(r) else { continue };
             if matches!(inst.class.as_str(), "Script" | "LocalScript" | "ModuleScript") {
                 let (lines, bytes) = match inst.properties.get(&ustr("Source")) {
@@ -843,6 +853,7 @@ impl Editor {
             "total_lines": total_lines,
             "items": items,
             "next_offset": if next < total { J::from(next) } else { J::Null },
+            "truncated": truncated,
             "datamodel": self.mcp_datamodel(),
         })))
     }
@@ -878,9 +889,13 @@ impl Editor {
     // ---------------------------------------------------------------- Luau
 
     fn mcp_run_luau(&mut self, a: &J) -> R<Step> {
-        let code = req(a, "code")?.to_string();
+        let code = req(a, "code")?;
+        if code.len() > 1024 * 1024 {
+            return Err(format!("That Luau chunk is {} bytes; run_luau is capped at 1 MiB per call. Split it into smaller calls or write it as a script with set_source.", code.len()));
+        }
+        let code = code.to_string();
         let target = s(a, "target").unwrap_or("edit");
-        let timeout = Duration::from_secs_f64(num(a, "timeout").unwrap_or(15.0).clamp(0.1, 600.0));
+        let timeout = Duration::from_secs_f64(num(a, "timeout").unwrap_or(15.0).clamp(0.1, 120.0));
         let id = self.mcp.next_eval_id();
         let out_from = self.mcp.output.next;
         let side = match target {
@@ -1051,7 +1066,11 @@ impl Editor {
 
     fn mcp_set_source(&mut self, a: &J) -> R<ToolResult> {
         let r = self.mcp_resolve(req(a, "path")?)?;
-        let src = req(a, "source")?.to_string();
+        let src = req(a, "source")?;
+        if src.len() > 4 * 1024 * 1024 {
+            return Err(format!("That source is {} bytes; set_source is capped at 4 MiB per call. Split it into ModuleScripts.", src.len()));
+        }
+        let src = src.to_string();
         let class = self.game.doc.class_of(r).ok_or("gone")?;
         if !rustudio_core::doc::is_a(class.as_str(), "LuaSourceContainer") {
             return Err(format!("{} is a {class}, not a script", tree::path(&self.game.doc, r)));
@@ -1108,7 +1127,26 @@ impl Editor {
             Some(p) => self.mcp_resolve(p)?,
             None => self.game.doc.dom.get_by_ref(r).map(|i| i.parent()).ok_or("gone")?,
         };
+        // Crash guard: cloning a huge subtree serialises it whole in
+        // memory, then pastes a second copy. Refuse absurd sizes with
+        // an honest error instead of OOM-killing the app on a phone.
+        {
+            let mut count = 0usize;
+            let mut stack = vec![r];
+            while let Some(x) = stack.pop() {
+                count += 1;
+                if count > 60_000 {
+                    return Err("That subtree has over 60,000 instances; clone_instance is capped there to protect memory. Clone a smaller part, or duplicate it in pieces.".into());
+                }
+                if let Some(i) = self.game.doc.dom.get_by_ref(x) {
+                    stack.extend_from_slice(i.children());
+                }
+            }
+        }
         let bytes = self.game.doc.copy(&[r]).ok_or_else(|| format!("{} can't be copied (a service?)", tree::path(&self.game.doc, r)))?;
+        if bytes.len() > 96 * 1024 * 1024 {
+            return Err(format!("That subtree serialises to {} bytes; clone_instance is capped at 96 MiB to protect memory.", bytes.len()));
+        }
         let refs = self.game.doc.paste(&bytes, parent, "Clone (MCP)");
         let c = *refs.first().ok_or("The copy couldn't be placed there")?;
         Ok(ToolResult::json(&json!({ "path": tree::path(&self.game.doc, c), "id": tree::id(c) })))
@@ -1118,6 +1156,9 @@ impl Editor {
         let paths: Vec<&str> = a.get("paths").and_then(|p| p.as_array()).map(|v| v.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
         if paths.is_empty() {
             return Err("paths: a list of instance paths".into());
+        }
+        if paths.len() > 1000 {
+            return Err(format!("{} paths in one call; delete_instances is capped at 1,000. Delete a parent, or split the list.", paths.len()));
         }
         let mut refs = Vec::new();
         let mut errors = Vec::new();
@@ -1166,6 +1207,9 @@ impl Editor {
             Some(p) => self.mcp_resolve(p)?,
             None => self.game.doc.workspace().ok_or("no Workspace")?,
         };
+        if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > 128 * 1024 * 1024 {
+            return Err(format!("{} is over 128 MiB; insert_model is capped there to protect memory.", file.display()));
+        }
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         rustudio_core::doc::Document::decode(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
         let refs = self.game.doc.paste(&bytes, parent, "Insert model (MCP)");
@@ -1333,7 +1377,10 @@ impl Editor {
             "run" => RunType::Run,
             "server_clients" => {
                 if let Some(n) = a.get("clients").and_then(|v| v.as_u64()) {
-                    self.ui.server_client_count = n.min(8) as u8;
+                    // Each extra client is a whole DataModel + VM; on a
+                    // phone 8 of them is an OOM crash, not a test.
+                    let cap = if cfg!(any(target_os = "android", target_os = "ios")) { 2 } else { 8 };
+                    self.ui.server_client_count = n.min(cap) as u8;
                 }
                 RunType::ServerClients
             }
@@ -1465,6 +1512,9 @@ impl Editor {
     fn mcp_send_input(&mut self, a: &J) -> R<Step> {
         use crate::app::HarnessAction as H;
         let steps = a.get("steps").and_then(|s| s.as_array()).ok_or("steps: a list")?;
+        if steps.len() > 256 {
+            return Err(format!("{} input steps in one call; send_input is capped at 256. Split the sequence.", steps.len()));
+        }
         let now = self.harness.run.now().ok_or("The input clock isn't running (a --from-play run before Play)")?;
         let mut out = Vec::new();
         let mut until = now;
