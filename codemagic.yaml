@@ -16,6 +16,12 @@ workflows:
           rustup target add aarch64-apple-ios
       - name: Install XcodeGen
         script: brew install xcodegen
+      - name: Materialize embedded assets
+        script: |
+          for f in assets/icons/*.png.b64 assets/ai/*.png.b64; do
+            out="${f%.b64}"
+            if [ ! -f "$out" ]; then base64 -D -i "$f" -o "$out" || base64 -d "$f" > "$out"; fi
+          done
       - name: Build iOS bundle
         script: |
           source "$HOME/.cargo/env"
