@@ -259,7 +259,7 @@ fn vr_section(ui: &mut egui::Ui, full: Rect, y: f32) {
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)));
     c.disable();
     c.add_space(6.0);
-    c.label("VR controllers aren't simulated in Rustudio.");
+    c.label("VR controllers aren't simulated in Syaa Studio.");
     c.horizontal(|ui| {
         ui.label("Move and rotate:");
         ui.add(egui::RadioButton::new(false, ""));
