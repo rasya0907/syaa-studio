@@ -4243,12 +4243,12 @@ impl Editor {
     pub fn note_os_clipboard(&self, ctx: &egui::Context) {
         if self.terrain_region_owns_edit() {
             if self.terrain_ed.clipboard.is_some() && self.harness.selftest.is_none() {
-                ctx.copy_text("rustudio: terrain region copied".to_string());
+                ctx.copy_text("Syaa Studio: terrain region copied".to_string());
             }
             return;
         }
         if !self.clipboard_in_os && self.clipboard.is_some() && self.harness.selftest.is_none() {
-            ctx.copy_text(format!("rustudio: {} object(s) copied", self.game.doc.selection.len()));
+            ctx.copy_text(format!("Syaa Studio: {} object(s) copied", self.game.doc.selection.len()));
         }
     }
 
