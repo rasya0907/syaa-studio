@@ -6737,7 +6737,7 @@ fn spawn_addon_roblox_http_request(
             status: 401,
             body: Vec::new(),
             headers: HashMap::new(),
-            error: Some("RusTudio is not signed in to a Roblox account".to_string()),
+            error: Some("Syaa Studio is not signed in to a Roblox account".to_string()),
         });
         return rx;
     };

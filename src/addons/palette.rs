@@ -63,7 +63,7 @@ const BUILTIN_PALETTE_SPECS: &[BuiltinPaletteSpec] = &[
     BuiltinPaletteSpec {
         id: "studio_settings",
         title: "Studio Settings",
-        description: "Open RusTudio and Studio preferences",
+        description: "Open Syaa Studio and Studio preferences",
         editor_action: false,
     },
     BuiltinPaletteSpec {

@@ -256,11 +256,11 @@ fn format_device_lost_panic(why: &str, last_error: Option<&str>) -> String {
     }
     #[cfg(target_os = "android")]
     {
-        format!("{why}{context}. Restart Rustudio. If this continues, switch Graphics Mode between Vulkan and OpenGL.")
+        format!("{why}{context}. Restart Syaa Studio. If this continues, switch Graphics Mode between Vulkan and OpenGL.")
     }
     #[cfg(target_os = "ios")]
     {
-        format!("{why}{context}. Restart Rustudio.")
+        format!("{why}{context}. Restart Syaa Studio.")
     }
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     {
