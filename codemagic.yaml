@@ -1,0 +1,31 @@
+workflows:
+  ios-ipa:
+    name: Syaa Studio iOS IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        CARGO_PROFILE_DEV_DEBUG: "0"
+        CARGO_INCREMENTAL: "0"
+    scripts:
+      - name: Install Rust
+        script: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Build iOS bundle
+        script: |
+          source "$HOME/.cargo/env"
+          chmod +x tools/ios/bundle.sh
+          IOS_BUILD_NUMBER=$BUILD_NUMBER tools/ios/bundle.sh
+      - name: Verify bundle
+        script: |
+          IPA=$(ls target/ios/rustudio-*-ios.ipa | head -n 1)
+          test -f "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Rustudio'
+          unzip -l "$IPA" | grep -q 'Payload/Rustudio.app/Info.plist'
+    artifacts:
+      - target/ios/*.ipa
