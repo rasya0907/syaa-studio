@@ -1523,8 +1523,8 @@ pub fn run() -> eframe::Result<()> {
     };
     // A playtest window is named for its place; everything else is "rustudio".
     let title = match (&open, playtest_only) {
-        (Some(p), true) => p.file_stem().map_or_else(|| "rustudio".to_string(), |s| s.to_string_lossy().into_owned()),
-        _ => "rustudio".to_string(),
+        (Some(p), true) => p.file_stem().map_or_else(|| "Syaa Studio".to_string(), |s| s.to_string_lossy().into_owned()),
+        _ => "Syaa Studio".to_string(),
     };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(title)

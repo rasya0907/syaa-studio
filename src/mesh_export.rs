@@ -786,8 +786,8 @@ fn build_with_images(doc: &Document, roots: &[Ref], scale: f32, mtl_name: &str, 
     progress::check()?;
     progress::phase("Preparing geometry", "Inspecting selection");
     if !scale.is_finite() || scale <= 0.0 { return Err("Invalid export scale".into()); }
-    let mut obj = format!("# RusTudio OBJ; Y-up; -Z-forward; meters per stud: {scale}\nmtllib {mtl_name}\n");
-    let mut mtl = String::from("# RusTudio materials\n");
+    let mut obj = format!("# Syaa Studio OBJ; Y-up; -Z-forward; meters per stud: {scale}\nmtllib {mtl_name}\n");
+    let mut mtl = String::from("# Syaa Studio materials\n");
     let selected: HashSet<_> = roots.iter().copied().collect();
     let roots: Vec<_> = roots.iter().copied().filter(|r| {
         let mut cursor = *r;
@@ -2213,7 +2213,7 @@ mod export_integration_tests {
             center, size, [200, 100, 50]));
         let (obj, _, count, skipped) = build(&doc, &[part], 1.0, "probe.mtl", None).unwrap();
         assert_eq!((count, skipped), (1, 0));
-        assert!(obj.starts_with("# RusTudio OBJ; Y-up; -Z-forward;"));
+        assert!(obj.starts_with("# Syaa Studio OBJ; Y-up; -Z-forward;"));
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = Vec3::splat(f32::NEG_INFINITY);
         for line in obj.lines().filter_map(|l| l.strip_prefix("v ")) {

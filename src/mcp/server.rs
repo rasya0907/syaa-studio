@@ -306,7 +306,7 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
             out,
             "401 Unauthorized",
             &[("Content-Type", "application/json".into()), ("WWW-Authenticate", "Bearer".into())],
-            br#"{"error":"rustudio MCP: missing or wrong token (Authorization: Bearer <token>; the MCP panel in rustudio's top bar shows it)"}"#,
+            br#"{"error":"Syaa Studio MCP: missing or wrong token (Authorization: Bearer <token>; the MCP panel in Syaa Studio's top bar shows it)"}"#,
         );
     }
     if path != "/mcp" && path != "/" {
@@ -434,7 +434,7 @@ fn instructions(info: &J) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         return format!(
-            "This is an open Rustudio Web browser tab (\"{place}\"): Roblox Studio running in the browser. Tools act on it live: \
+            "This is an open Syaa Studio Web browser tab (\"{place}\"): Roblox Studio running in the browser. Tools act on it live: \
              the Explorer tree, properties, scripts, Play / Run and Luau in Play DataModels, Output, 3D viewport screenshots, recordings of motion (record_view), \
              MicroProfiler captures, and a live Team Create session when one is open. Paths are GetFullName paths (\"Workspace.Map.Door\"). \
              MANDATORY ANALYSIS-FIRST RULE: before creating, editing or deleting any script, instance or system, first read the existing structure and code: get_tree on the relevant subtree, list_scripts to map every Script/LocalScript/ModuleScript, grep_scripts for the names, functions, remotes and strings involved (the definition and every caller/usage), get_source on each related script, and get_properties on the instances involved. Understand the existing architecture, naming and dependencies, reuse what is already there, and never duplicate or contradict it from a guess. Fix problems from that analysis: find the root cause in the actual code, check every place the changed code is used, and after editing re-read and re-grep the affected scripts to confirm the change is consistent. Only skip this when the place is empty or the person explicitly tells you not to. \
@@ -446,7 +446,7 @@ fn instructions(info: &J) -> String {
     }
     #[cfg(not(target_arch = "wasm32"))]
     format!(
-        "This is one open Rustudio window (pid {}, \"{place}\"): a native Roblox Studio. Tools act on it live: \
+        "This is one open Syaa Studio window (pid {}, \"{place}\"): a native Roblox Studio. Tools act on it live: \
          the Explorer tree, properties, scripts and Luau in the edit DataModel, Play / Run and their DataModels, Output, \
          screenshots, recordings of the 3D view in motion (record_view), and a live Team Create session when one is open. Paths are GetFullName paths (\"Workspace.Map.Door\"). \
          MANDATORY ANALYSIS-FIRST RULE: before creating, editing or deleting any script, instance or system, first read the existing structure and code: get_tree on the relevant subtree, list_scripts to map every Script/LocalScript/ModuleScript, grep_scripts for the names, functions, remotes and strings involved (the definition and every caller/usage), get_source on each related script, and get_properties on the instances involved. Understand the existing architecture, naming and dependencies, reuse what is already there, and never duplicate or contradict it from a guess. Fix problems from that analysis: find the root cause in the actual code, check every place the changed code is used, and after editing re-read and re-grep the affected scripts to confirm the change is consistent. Only skip this when the place is empty or the person explicitly tells you not to. \
