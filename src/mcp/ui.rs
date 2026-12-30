@@ -1963,89 +1963,526 @@ impl Editor {
         }
     }
 
-    /// The oldest call waiting for an OK, styled like Experience Settings' modals.
+    /// Izin tool MCP: satu kartu kaca melayang di bawah tengah, antrean
+    /// digabung jadi daftar ringkas. Source/JSON penuh TIDAK ditampilkan
+    /// (dulu menutupi layar di Live Team Create); detail hanya bila user
+    /// membuka "Lihat detail", terlipat dengan scroll berbatas tinggi.
     fn mcp_confirm_ui(&mut self, ctx: &egui::Context) {
-        let Some((job, act, at)) = self.mcp.confirm.front() else { return };
-        let (tool, client, act) = (job.tool.clone(), job.client.clone(), *act);
-        let mut args = serde_json::to_string_pretty(&job.args).unwrap_or_default();
-        clip_text(&mut args, 4000);
-        let left = 120.0 - at.elapsed().as_secs_f32();
+        if self.mcp.confirm.is_empty() {
+            return;
+        }
+        let id = id_lang();
         let live = self.live_team_create_ids().is_some();
-        let mut answer = None;
+        let rows: Vec<ConfirmRow> = self
+            .mcp
+            .confirm
+            .iter()
+            .map(|(job, act, at)| {
+                let (action, target, summary) = confirm_human(&job.tool, &job.args, id);
+                ConfirmRow {
+                    act: *act,
+                    client: job.client.clone(),
+                    action,
+                    target,
+                    summary,
+                    left: (120.0 - at.elapsed().as_secs_f32()).max(0.0),
+                }
+            })
+            .collect();
+        let n = rows.len();
+        let first = &rows[0];
+        let (brand, mono, rgb, _) = super::presence::brand_for(&first.client);
+        let avatar = super::presence::avatar_texture(ctx, &brand);
+        // Detail terlipat: simpan act yang dibuka di temp data.
+        let detail_id = egui::Id::new("mcp_confirm_detail");
+        let mut detail_act: Option<u64> = ctx.data_mut(|d| d.get_temp(detail_id)).flatten();
+        if detail_act.is_some_and(|a| !rows.iter().any(|r| r.act == a)) {
+            detail_act = None;
+        }
+        let detail_text = detail_act.and_then(|a| {
+            self.mcp
+                .confirm
+                .iter()
+                .find(|(_, act, _)| *act == a)
+                .map(|(job, _, _)| {
+                    let mut s = serde_json::to_string_pretty(&job.args).unwrap_or_default();
+                    clip_text(&mut s, 4000);
+                    s
+                })
+        });
+        // Animasi masuk halus: geser naik + fade, reset tiap antrean baru.
+        let now = ctx.input(|i| i.time);
+        let anim_id = egui::Id::new("mcp_confirm_anim");
+        let started: f64 = ctx.data_mut(|d| {
+            let cur: Option<(u64, f64)> = d.get_temp(anim_id);
+            match cur {
+                Some((a, t)) if a == first.act => t,
+                _ => {
+                    d.insert_temp(anim_id, (first.act, now));
+                    now
+                }
+            }
+        });
+        let t = (((now - started) / 0.28) as f32).clamp(0.0, 1.0);
+        let ease = 1.0 - (1.0 - t).powi(3);
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
         let screen = ctx.content_rect();
-        let safe = screen.shrink(12.0);
-        let touch = rustudio_core::rustudio_settings::touch_device();
-        let max_w = (screen.width() - 24.0).clamp(260.0, 480.0);
-        let def_pos = egui::pos2(
-            (screen.center().x - max_w * 0.5).max(safe.min.x),
-            (screen.center().y - 190.0).max(safe.min.y),
+        let max_w = (screen.width() - 24.0).clamp(300.0, 460.0);
+        let touch_sized = mcp_touch_sized(screen.width() < 640.0);
+        let mut answer: Option<(u64, bool)> = None;
+        let mut allow_all_now = false;
+        let mut allow_session = false;
+        let glass = Color32::from_rgba_unmultiplied(
+            brand_bg().r(),
+            brand_bg().g(),
+            brand_bg().b(),
+            238,
         );
-        let mut win = egui::Window::new("Allow MCP Tool Call?")
+        egui::Window::new("mcp_confirm_card")
             .id(egui::Id::new("mcp_confirm"))
             .order(egui::Order::Foreground)
+            .title_bar(false)
             .collapsible(false)
-            .resizable(!touch)
-            .movable(!touch)
-            .constrain_to(safe)
+            .resizable(false)
+            .movable(false)
+            .constrain_to(screen.shrink(8.0))
             .default_width(max_w)
-            .max_width(screen.width() - 16.0)
+            .max_width(max_w)
+            .anchor(
+                egui::Align2::CENTER_BOTTOM,
+                Vec2::new(0.0, -16.0 + (1.0 - ease) * 18.0),
+            )
             .frame(
                 egui::Frame::window(&ctx.global_style())
-                    .fill(brand_bg())
-                    .corner_radius(CornerRadius::same(20))
-                    .inner_margin(egui::Margin::same(18))
-                    .stroke(Stroke::new(1.0, brand_border())),
-            );
-        win = if touch {
-            win.anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        } else {
-            win.default_pos(def_pos)
-        };
-        win.show(ctx, |ui| {
-                ui.add(egui::Label::new(RichText::new(format!("{client} wants to run {tool}")).size(14.5).strong().color(brand_cream())).wrap());
+                    .fill(glass)
+                    .corner_radius(CornerRadius::same(22))
+                    .inner_margin(egui::Margin::same(14))
+                    .stroke(Stroke::new(1.0, brand_border()))
+                    .shadow(egui::Shadow {
+                        offset: [0, 10],
+                        blur: 32,
+                        spread: 0,
+                        color: Color32::from_black_alpha(90),
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.set_opacity(ease);
+                ui.set_width(max_w - 28.0);
+                // Kepala: avatar AI + nama + status antrean.
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                    let painter = ui.painter();
+                    painter.circle_filled(
+                        rect.center(),
+                        20.0,
+                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                    );
+                    if let Some(tex) = &avatar {
+                        painter.image(
+                            tex.id(),
+                            rect,
+                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        painter.text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            mono,
+                            FontId::proportional(13.0),
+                            Color32::WHITE,
+                        );
+                    }
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        let name = ellipsize(
+                            ui,
+                            &brand,
+                            FontId::proportional(14.5),
+                            (ui.available_width() - 70.0).max(60.0),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(name).size(14.5).strong().color(brand_cream()),
+                            )
+                            .truncate(),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(if n > 1 {
+                                    if id {
+                                        format!("minta izin · {n} permintaan antre")
+                                    } else {
+                                        format!("asks permission · {n} requests waiting")
+                                    }
+                                } else if id {
+                                    "minta izin".to_string()
+                                } else {
+                                    "asks permission".to_string()
+                                })
+                                .size(11.5)
+                                .color(brand_dim()),
+                            )
+                            .truncate(),
+                        );
+                    });
+                    if live {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            egui::Frame::NONE
+                                .fill(Color32::from_rgba_unmultiplied(240, 180, 60, 30))
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    Color32::from_rgba_unmultiplied(240, 180, 60, 110),
+                                ))
+                                .corner_radius(CornerRadius::same(16))
+                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("LIVE")
+                                            .size(10.5)
+                                            .strong()
+                                            .color(theme::warn()),
+                                    );
+                                });
+                        });
+                    }
+                });
                 if live {
                     ui.add_space(6.0);
-                    warning_banner(ui, "This place is a live Team Create session: this change reaches every collaborator.");
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(if id {
+                                "Live Team Create: perubahan ini sampai ke semua kolaborator."
+                            } else {
+                                "Live Team Create: this change reaches every collaborator."
+                            })
+                            .size(11.5)
+                            .color(theme::warn()),
+                        )
+                        .wrap(),
+                    );
                 }
                 ui.add_space(8.0);
-                card_frame(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(breakable(&args)).monospace().size(11.5).color(brand_cream())).wrap());
+                // Daftar ringkas, maks ~4 baris terlihat lalu scroll.
+                egui::ScrollArea::vertical()
+                    .max_height(232.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (i, row) in rows.iter().enumerate() {
+                            if i > 0 {
+                                ui.add_space(6.0);
+                            }
+                            card_frame(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let btn_w = if touch_sized { 148.0 } else { 132.0 };
+                                    let text_w = (ui.available_width() - btn_w).max(80.0);
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(text_w, 36.0),
+                                        egui::Layout::top_down(egui::Align::LEFT),
+                                        |ui| {
+                                            ui.set_max_width(text_w);
+                                            let act = ellipsize(
+                                                ui,
+                                                &row.action,
+                                                FontId::proportional(13.0),
+                                                text_w,
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(act)
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(brand_cream()),
+                                                )
+                                                .truncate(),
+                                            )
+                                            .on_hover_text(&row.action);
+                                            let sub = if row.summary.is_empty() {
+                                                row.target.clone()
+                                            } else if row.target.is_empty() {
+                                                row.summary.clone()
+                                            } else {
+                                                format!("{} · {}", row.target, row.summary)
+                                            };
+                                            if !sub.is_empty() {
+                                                let sub_e = ellipsize(
+                                                    ui,
+                                                    &sub,
+                                                    FontId::proportional(11.0),
+                                                    text_w,
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(sub_e)
+                                                            .size(11.0)
+                                                            .color(brand_dim()),
+                                                    )
+                                                    .truncate(),
+                                                )
+                                                .on_hover_text(&sub);
+                                            }
+                                        },
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if secondary_small_btn(
+                                                ui,
+                                                if id { "Tolak" } else { "Deny" },
+                                                touch_sized,
+                                            )
+                                            .clicked()
+                                            {
+                                                answer = Some((row.act, false));
+                                            }
+                                            ui.add_space(6.0);
+                                            if primary_btn(
+                                                ui,
+                                                if id { "Izinkan" } else { "Allow" },
+                                                0.0,
+                                                touch_sized,
+                                            )
+                                            .clicked()
+                                            {
+                                                answer = Some((row.act, true));
+                                            }
+                                        },
+                                    );
+                                });
+                                // Detail terlipat per item.
+                                let open = detail_act == Some(row.act);
+                                let lbl = if open {
+                                    if id { "Sembunyikan detail" } else { "Hide detail" }
+                                } else if id {
+                                    "Lihat detail"
+                                } else {
+                                    "Show detail"
+                                };
+                                if ui
+                                    .add(
+                                        egui::Label::new(
+                                            RichText::new(lbl)
+                                                .size(11.0)
+                                                .color(brand_royal_light()),
+                                        )
+                                        .sense(Sense::click()),
+                                    )
+                                    .clicked()
+                                {
+                                    detail_act = if open { None } else { Some(row.act) };
+                                }
+                                if open {
+                                    if let Some(text) = &detail_text {
+                                        ui.add_space(4.0);
+                                        egui::Frame::NONE
+                                            .fill(brand_bg())
+                                            .stroke(Stroke::new(1.0, brand_border()))
+                                            .corner_radius(CornerRadius::same(10))
+                                            .inner_margin(egui::Margin::symmetric(8, 6))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                egui::ScrollArea::vertical()
+                                                    .max_height(140.0)
+                                                    .id_salt(("mcp_confirm_detail_scroll", row.act))
+                                                    .show(ui, |ui| {
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(breakable(text))
+                                                                    .monospace()
+                                                                    .size(11.0)
+                                                                    .color(brand_cream()),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                    });
+                                            });
+                                    }
+                                }
+                            });
+                        }
                     });
-                });
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!("Auto-declines in {:>3.0} s · {} more waiting", left.max(0.0), self.mcp.confirm.len() - 1))
+                ui.add_space(8.0);
+                // Auto-decline yang tertua, jelas + bar tipis.
+                let left = first.left;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(if id {
+                            format!("Otomatis ditolak dalam {left:.0} dtk")
+                        } else {
+                            format!("Auto-declines in {left:.0} s")
+                        })
                         .size(11.0)
-                        .color(brand_dim()),
+                        .color(if left < 20.0 { theme::warn() } else { brand_dim() }),
+                    );
+                });
+                ui.add_space(3.0);
+                ui.add(
+                    egui::ProgressBar::new((left / 120.0).clamp(0.0, 1.0))
+                        .desired_height(3.0)
+                        .corner_radius(2)
+                        .fill(if left < 20.0 { theme::warn() } else { brand_royal() }),
                 );
-                ui.add_space(12.0);
-                let touch_sized = mcp_touch_sized(ctx.content_rect().width() < 640.0);
+                ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
-                    if primary_btn(ui, "Allow", 78.0, touch_sized).clicked() {
-                        answer = Some(1);
+                    if n > 1
+                        && primary_btn(
+                            ui,
+                            &if id {
+                                format!("Izinkan semua ({n})")
+                            } else {
+                                format!("Allow all ({n})")
+                            },
+                            0.0,
+                            touch_sized,
+                        )
+                        .clicked()
+                    {
+                        allow_all_now = true;
                     }
-                    if secondary_btn(ui, "Deny", 72.0, touch_sized).clicked() {
-                        answer = Some(0);
-                    }
-                    if secondary_btn(ui, "Allow All Session", 126.0, touch_sized).clicked() {
-                        answer = Some(2);
+                    if secondary_btn(
+                        ui,
+                        if id { "Izinkan sesi ini" } else { "Allow All Session" },
+                        0.0,
+                        touch_sized,
+                    )
+                    .clicked()
+                    {
+                        allow_session = true;
                     }
                 });
             });
-        match answer {
-            Some(2) => {
-                self.mcp.allow_all = true;
-                let ids: Vec<u64> = self.mcp.confirm.iter().map(|(_, id, _)| *id).collect();
-                for id in ids {
-                    self.mcp_answer(ctx, id, true);
-                }
+        ctx.data_mut(|d| d.insert_temp(detail_id, detail_act));
+        if allow_session {
+            self.mcp.allow_all = true;
+        }
+        if allow_all_now || allow_session {
+            let ids: Vec<u64> = self.mcp.confirm.iter().map(|(_, id, _)| *id).collect();
+            for act in ids {
+                self.mcp_answer(ctx, act, true);
             }
-            Some(a) => self.mcp_answer(ctx, act, a == 1),
-            None => {}
+        } else if let Some((act, allow)) = answer {
+            self.mcp_answer(ctx, act, allow);
         }
     }
 }
+
+/// Satu baris antrean izin yang sudah diringkas buat kartu konfirmasi.
+struct ConfirmRow {
+    act: u64,
+    #[allow(dead_code)]
+    client: String,
+    action: String,
+    target: String,
+    summary: String,
+    left: f32,
+}
+
+/// Tool + args -> (aksi manusiawi, path target, ringkasan ukuran).
+/// Tidak pernah mengembalikan source/JSON penuh.
+fn confirm_human(tool: &str, args: &serde_json::Value, id: bool) -> (String, String, String) {
+    let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    let target = {
+        let p = [s("path"), s("target"), s("rig")]
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .unwrap_or("");
+        if tool == "create_instance" && !s("parent").is_empty() && !s("name").is_empty() {
+            format!("{}.{}", s("parent"), s("name"))
+        } else if !p.is_empty() {
+            p.to_string()
+        } else if !s("parent").is_empty() {
+            s("parent").to_string()
+        } else if let Some(paths) = args.get("paths").and_then(|v| v.as_array()) {
+            paths
+                .first()
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        } else {
+            String::new()
+        }
+    };
+    let short = {
+        let tail: Vec<&str> = target.rsplit('.').take(2).collect();
+        let mut parts: Vec<&str> = tail.into_iter().rev().collect();
+        if parts.first() == Some(&"game") {
+            parts.remove(0);
+        }
+        parts.join(".")
+    };
+    let lines = |text: &str| {
+        let n = text.lines().count();
+        if id {
+            format!("{n} baris · {} KB", (text.len() + 1023) / 1024)
+        } else {
+            format!("{n} lines · {} KB", (text.len() + 1023) / 1024)
+        }
+    };
+    let (verb_id, verb_en, summary) = match tool {
+        "set_source" => ("Menulis script", "Write script", lines(s("source"))),
+        "create_instance" => (
+            "Membuat instance",
+            "Create instance",
+            s("class").to_string(),
+        ),
+        "delete_instances" => {
+            let n = args
+                .get("paths")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(1);
+            (
+                "Menghapus instance",
+                "Delete instances",
+                if id { format!("{n} instance") } else { format!("{n} instances") },
+            )
+        }
+        "clone_instance" => ("Menduplikat instance", "Clone instance", String::new()),
+        "move_instance" => ("Memindahkan instance", "Move instance", String::new()),
+        "set_properties" => {
+            let n = args
+                .get("properties")
+                .and_then(|v| v.as_object())
+                .map(|o| o.len())
+                .unwrap_or(0);
+            (
+                "Mengubah properti",
+                "Change properties",
+                if n > 0 {
+                    if id { format!("{n} properti") } else { format!("{n} properties") }
+                } else {
+                    String::new()
+                },
+            )
+        }
+        "run_luau" => ("Menjalankan Luau", "Run Luau", lines(s("code"))),
+        "insert_model" | "import_asset" => ("Memasukkan model/aset", "Insert model/asset", String::new()),
+        "animate_character" => ("Membuat animasi karakter", "Animate character", String::new()),
+        "mesh3d_from_image" => ("Membuat Mesh3D dari gambar", "Mesh3D from image", String::new()),
+        "image_to_3d" => ("Membuat 3D dari gambar/prompt", "Image to 3D", String::new()),
+        "start_play" | "play" => ("Memulai playtest", "Start playtest", String::new()),
+        "stop_play" => ("Menghentikan playtest", "Stop playtest", String::new()),
+        "send_input" => ("Mengendalikan karakter", "Control character", String::new()),
+        "save_place" => ("Menyimpan place", "Save place", String::new()),
+        "publish_place" | "publish" => ("Mempublish place", "Publish place", String::new()),
+        "open_place" | "open_roblox_place" => ("Membuka place", "Open place", String::new()),
+        "join_team_create" => ("Gabung Team Create", "Join Team Create", String::new()),
+        "apply_project" | "file_sync_apply" => ("Menerapkan proyek/file", "Apply project/files", String::new()),
+        "undo" => ("Undo", "Undo", String::new()),
+        "redo" => ("Redo", "Redo", String::new()),
+        _ => ("Menjalankan tool", "Run tool", tool.to_string()),
+    };
+    let verb = if id { verb_id } else { verb_en };
+    let action = if short.is_empty() {
+        verb.to_string()
+    } else {
+        format!("{verb} {short}")
+    };
+    (action, target, summary)
+}
+
 
 // ------------------------------------------------------------------ Studio Layout Primitives (matching game_settings_ui)
 

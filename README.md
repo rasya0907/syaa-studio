@@ -11,18 +11,29 @@
 <p align="center"><b>Roblox Studio native di HP kamu. Build, share, create — together.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android%20arm64-3DDC84?logo=android&logoColor=white" alt="Android arm64">
+  <img src="https://img.shields.io/badge/Android%201.0.1-8%2B%20arm64%20%26%20arm32-3DDC84?logo=android&logoColor=white" alt="Android 1.0.1, Android 8+, arm64 dan arm32">
+  <img src="https://img.shields.io/badge/iOS%201.0.0-IPA%20sideload-000000?logo=apple&logoColor=white" alt="iOS 1.0.0 IPA sideload">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0">
-  <img src="https://img.shields.io/badge/MCP-83%20tools-2447E0" alt="MCP 83 tools">
+  <img src="https://img.shields.io/badge/MCP-86%20tools-2447E0" alt="MCP 86 tools">
   <img src="https://img.shields.io/badge/Themes-16%20built--in-F4EAD8" alt="16 themes">
   <img src="https://img.shields.io/badge/Powered%20by-Syaa%20Hub-0B0B10" alt="Powered by Syaa Hub">
 </p>
 
-**Syaa Studio** adalah editor Roblox Studio native buat Android dari
+**Syaa Studio** adalah editor Roblox Studio native buat HP dari
 **Syaa Hub**: buka, edit, dan simpan place langsung dari HP, tekan Play dan
 jalankan dengan Luau, physics, karakter, dan GUI beneran — tanpa PC, tanpa
 Wine. Default landscape 16:9, UI sentuh penuh, 16 tema bawaan, dan bisa
 dikendalikan AI lewat MCP.
+
+- 🤖 **Android 1.0.1** — Android 8 ke atas, `arm64-v8a` & `armeabi-v7a`.
+  Android 8 (dan HP RAM kecil) otomatis masuk **Mode Ringan**: VFX berat
+  mati biar tetap enteng.
+- 🍎 **iOS 1.0.0** — file **IPA buat sideload**, sign sendiri pakai
+  AltStore/SideStore. Sign gratis Apple tahan 7 hari, habis itu sign ulang.
+
+Download langsung per platform di
+**[syaastudio.vercel.app](https://syaastudio.vercel.app)** — tombolnya
+langsung mengunduh file APK/IPA-nya, bukan mampir ke halaman lain dulu.
 
 > Syaa Studio adalah fork open source dari
 > [rustudio](https://github.com/rustudio-org/rustudio), dilisensikan di bawah
@@ -47,8 +58,20 @@ dikendalikan AI lewat MCP.
   ("Sign in with your browser") — tidak ada opsi tempel cookie sama sekali.
 - **Mobile-first** — default landscape 16:9, Virtual Cursor, floating
   keyboard, pinch-to-scale, support keyboard/mouse USB & Bluetooth.
-- **Privasi** — telemetry mobile opt-in (default mati), update checker
-  upstream mati sampai fork ini punya feed rilis sendiri.
+- **AI presence** — AI yang lagi kerja kelihatan hidup: cursor macOS kecil
+  per AI, avatar bulat + status pill ala Siri, animasi pop-up lentur, dan
+  popup izin Live Team Create yang ringkas (nggak ada JSON raksasa lagi,
+  antrean digabung, ada "Izinkan semua").
+- **Tools AI** — Video→Animasi, Mesh3D, dan 3DImage di
+  **Settings > Tools AI**, plus MCP tools-nya buat AI (detail di bawah).
+- **Feedback & update** — menu **Settings > Feedback** buat lapor bug/saran
+  pakai foto/video, dan popup update dari server Syaa Studio sendiri
+  (opsional atau wajib, tergantung versi).
+- **Stabil di kerja berat** — crash guard (panic tool MCP jadi error jujur,
+  aplikasi tetap kebuka) dan anti-ANR (kerja MCP dibudget per frame, encode
+  screenshot di worker thread).
+- **Privasi** — telemetry mobile opt-in (default mati), login kode saja
+  tanpa cookie.
 
 ## Tema: lengkap, lebih lengkap dari aslinya
 
@@ -74,7 +97,7 @@ masing-masing lengkap dengan tema script pasangannya.
 
 ## MCP: support semua AI
 
-Syaa Studio punya **MCP server bawaan dengan 83 tools** (grup Read / Edit /
+Syaa Studio punya **MCP server bawaan dengan 86 tools** (grup Read / Edit /
 Play / Places / Live, Live default mati) memakai protokol MCP standar
 (Streamable HTTP + OAuth/bearer). Syaratnya satu: **klien AI kamu harus
 mendukung MCP remote HTTP** (OAuth atau header bearer). Klien yang hanya
@@ -148,19 +171,54 @@ sebelum kamu mengaktifkannya. Live sengaja mati secara default dan hanya
 nyala lewat preset Full atau switch Live sendiri; bahkan preset Full tetap
 meminta konfirmasi sebelum menulis ke Live Team Create.
 
-## Install APK (Android)
+## Tools AI: video jadi animasi, gambar jadi 3D
 
-1. Buka tab **Actions** repo ini, pilih workflow **Android APK**, run
-   terakhir yang hijau.
-2. Download artifact `rustudio-android-arm64-v8a` (nama artifact masih
-   mengikuti workflow upstream; isinya APK Syaa Studio), ekstrak, install
-   `syaa-studio-*-arm64-v8a.apk`.
-3. Izinkan install dari sumber tersebut kalau Android meminta. Package id
+Di **Settings > Tools AI** ada tiga kartu:
+
+- **Video→Animasi** — video (atau link TikTok) jadi animasi karakter
+  `.rbxmx` KeyframeSequence R15 plus preview, siap diimpor ke place.
+- **Mesh3D** — gambar jadi model GLB/OBJ/FBX.
+- **3DImage** — gambar atau prompt teks jadi model 3D `.glb` bertekstur,
+  preset Fast / High Detail / Ultra PBR.
+
+AI juga bisa pakai lewat MCP: `animate_character`, `mesh3d_from_image`,
+dan `image_to_3d` (grup Edit) — hasil otomatis diimpor ke place.
+
+Jujur soal statusnya: prosesnya jalan sebagai **job di server** (key API
+nggak pernah ditanam di aplikasi), dan server job-nya dibuka bertahap.
+Kalau server belum aktif, UI menampilkan status **menunggu server** apa
+adanya — nggak pura-pura berhasil.
+
+## Install
+
+Paling gampang: buka **[syaastudio.vercel.app](https://syaastudio.vercel.app)**
+dan tap tombol platform kamu — 🤖 Android 64-bit v1.0.1, 🤖 Android 32-bit
+v1.0.1 (HP lama), atau 🍎 iOS IPA v1.0.0. File-nya langsung terunduh.
+
+### Android 1.0.1 (Android 8+)
+
+1. Download APK sesuai HP: `arm64-v8a` buat kebanyakan HP sekarang,
+   `armeabi-v7a` buat HP lama yang nolak 64-bit. Nggak yakin? Coba 64-bit
+   dulu, Android nolak baru pakai 32-bit.
+2. Izinkan install dari sumber tersebut kalau Android meminta. Package id
    `id.syaahub.studio`, jadi bisa berdampingan dengan aplikasi lain.
+3. Android 8 otomatis Mode Ringan. Studio 3D tetap berat di HP lama —
+   bisa lambat, panas, atau patah-patah di scene besar.
 4. Pertama dibuka, aplikasi mengunduh konten Roblox dari CDN resmi Roblox.
 
-Build saat ini ditandatangani debug key (proof build). Keystore rilis resmi
-menyusul sebelum distribusi luas.
+Versi beta: nanti versi resmi mungkin mengharuskan uninstall versi beta
+dulu sebelum pasang, jadi backup proyek pentingmu.
+
+### iOS 1.0.0 (IPA sideload)
+
+File IPA-nya kami sediakan, kamu bebas install pakai cara kamu sendiri:
+sign pakai AltStore/SideStore (atau sign berbayar). Sign gratis Apple
+cuma tahan **7 hari**, habis itu harus sign ulang.
+
+Atau ambil dari GitHub Release repo ini. Build dari Actions juga tetap
+bisa: tab **Actions**, workflow **Android APK**, run hijau terakhir,
+download artifact-nya dan ekstrak APK di dalamnya.
+
 
 ## Build dari source
 
@@ -188,8 +246,14 @@ Desktop (Linux/Windows/macOS) mengikuti cara upstream — lihat
 - 8 tema bawaan baru (total 16 tema UI) dengan picker swatch di Settings,
   default tema Syaa Hub.
 - Default landscape 16:9 di Android.
-- Panel MCP berbranding Syaa Studio dengan preset koneksi semua klien AI.
-- Telemetry mobile opt-in (default mati), update checker default mati.
+- Panel MCP berbranding Syaa Studio dengan preset koneksi semua klien AI,
+  alamat MCP tetap per akun (URL + Kode MCP + Token), AI presence
+  cursor/avatar/status, popup izin Live ringkas. Total 86 MCP tools.
+- Tools AI Video→Animasi / Mesh3D / 3DImage (UI + MCP), menu Feedback,
+  popup update dari server sendiri, crash guard, anti-ANR.
+- Android 8+ arm64 & arm32 dengan Mode Ringan otomatis, iOS IPA sideload,
+  website download langsung per platform.
+- Telemetry mobile opt-in (default mati).
 - Internal engine tidak di-rename, supaya merge upstream tetap ringan dan
   data/login user tidak putus.
 

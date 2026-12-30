@@ -864,7 +864,7 @@ pub fn avatar_asset(brand: &str) -> Option<&'static [u8]> {
 }
 
 /// Decoded avatar texture, cached in egui temp data per brand.
-fn avatar_texture(ctx: &egui::Context, brand: &str) -> Option<egui::TextureHandle> {
+pub(crate) fn avatar_texture(ctx: &egui::Context, brand: &str) -> Option<egui::TextureHandle> {
     let bytes = avatar_asset(brand)?;
     let id = egui::Id::new(("syaa_ai_avatar", brand));
     if let Some(tex) = ctx.data_mut(|d| d.get_temp::<egui::TextureHandle>(id)) {
