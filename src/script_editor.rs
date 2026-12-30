@@ -1999,6 +1999,12 @@ pub fn highlight(src: &str, error_line: Option<usize>, font: FontId) -> LayoutJo
 
 pub struct ScriptBuf {
     pub text: String,
+    /// Last buffer text known to match the document `Source` (committed
+    /// by us or adopted from the document). `text != synced_text` means
+    /// the person has manual edits that have not reached `Source` yet;
+    /// those must be committed, never silently overwritten by a
+    /// buffer-follows-document sync or dropped when the tab closes.
+    pub(crate) synced_text: String,
     pub analysis: analysis::AnalysisResult,
     pub show_diags: bool,
     pub(crate) checked: Option<String>,
@@ -2700,6 +2706,7 @@ impl Editor {
         let web_dom_active = self.uses_script_dom() && web_dom::active_script() == Some(r);
         let buf = self.scripts.bufs.entry(r).or_insert_with(|| ScriptBuf {
             text: source.clone(),
+            synced_text: source.clone(),
             analysis: analysis::AnalysisResult::default(),
             show_diags: false,
             checked: None,
@@ -3151,6 +3158,45 @@ impl Editor {
         any_edit
     }
 
+    /// Commits any uncommitted manual edits in script `r`'s editor
+    /// buffer into the document `Source`. Returns `true` when a write
+    /// happened. Safe to call when no buffer is open or the buffer
+    /// already matches `Source`. Called before a tab closes and
+    /// before any buffer-follows-document sync, so hand edits can
+    /// never be silently discarded in favour of the last AI write.
+    pub(crate) fn commit_script_buffer(&mut self, r: Ref) -> bool {
+        let Some(buf) = self.scripts.bufs.get(&r) else {
+            return false;
+        };
+        if buf.text == buf.synced_text {
+            return false;
+        }
+        let text = buf.text.clone();
+        let prev_source = doc_source_str(&self.game.doc.dom, r).to_owned();
+        if text == prev_source {
+            if let Some(b) = self.scripts.bufs.get_mut(&r) {
+                b.synced_text = text;
+            }
+            return false;
+        }
+        if self.game.doc.dom.get_by_ref(r).is_none() {
+            return false;
+        }
+        if let Some(c) = crate::plugin_host::script_docs::diff(&prev_source, &text) {
+            crate::plugin_host::script_docs::changed(r, vec![c]);
+        }
+        self.game.doc.set_props(
+            "Edit script",
+            vec![(r, rbx_dom_weak::ustr("Source"), Variant::String(text.clone()))],
+            Some(format!("source:{r:?}")),
+        );
+        if let Some(b) = self.scripts.bufs.get_mut(&r) {
+            b.synced_text = text;
+            b.edited = Instant::now();
+        }
+        true
+    }
+
     /// Applies a remote or rebased Live Scripting text update to an open script buffer
     /// and shifts its `TextEdit` caret/selection cleanly using `cursor_atoms` so typing
     /// never scrambles or jumps around concurrent remote edits.
@@ -3165,6 +3211,7 @@ impl Editor {
         if let Some(buf) = self.scripts.bufs.get_mut(&script_ref) {
             if buf.text != new_text {
                 buf.text = new_text.to_string();
+                buf.synced_text = new_text.to_string();
                 buf.checked = None;
                 buf.autocomplete.dismiss();
                 buf.code_assist.clear_all();
@@ -3237,6 +3284,7 @@ impl Editor {
         let dom = &self.game.doc.dom;
         self.scripts.bufs.entry(r).or_insert_with(|| ScriptBuf {
             text: doc_source_str(dom, r).to_owned(),
+            synced_text: doc_source_str(dom, r).to_owned(),
             analysis: analysis::AnalysisResult::default(),
             show_diags: false,
             checked: None,
@@ -3315,10 +3363,29 @@ impl Editor {
         let dom_focused = web_dom_mode && web_dom::is_focused();
         // Undo/redo or a script change elsewhere: follow the document, transforming
         // the caret/selection across the diff so remote updates never scramble typing.
-        let doc_src = doc_source_str(&self.game.doc.dom, r);
+        let doc_src = doc_source_str(&self.game.doc.dom, r).to_owned();
         if ((!focused && !dom_focused) || follow_live_source) && buf.text != doc_src {
-            let atoms = rustudio_net::jupiter::diff_to_char_atoms(&buf.text, doc_src);
-            buf.text = doc_src.to_owned();
+            if buf.text != buf.synced_text {
+                // Uncommitted manual edits: commit them to Source
+                // instead of overwriting the buffer with the document
+                // (which still holds the last AI/remote write). This
+                // was the "hand fix reverts when I tap X" bug: focus
+                // loss ran this sync before any commit happened.
+                let text = buf.text.clone();
+                if let Some(c) = crate::plugin_host::script_docs::diff(&doc_src, &text) {
+                    crate::plugin_host::script_docs::changed(r, vec![c]);
+                }
+                self.game.doc.set_props(
+                    "Edit script",
+                    vec![(r, rbx_dom_weak::ustr("Source"), Variant::String(text.clone()))],
+                    Some(format!("source:{r:?}")),
+                );
+                buf.synced_text = text;
+                buf.edited = Instant::now();
+            } else {
+            let atoms = rustudio_net::jupiter::diff_to_char_atoms(&buf.text, &doc_src);
+            buf.text = doc_src.clone();
+            buf.synced_text = doc_src.clone();
             buf.checked = None;
             buf.autocomplete.dismiss();
             buf.code_assist.clear_all();
@@ -3339,6 +3406,7 @@ impl Editor {
                     let pa = crate::plugin_host::script_docs::pos_of(&buf.text, p);
                     buf.last_cursor = (pa.0.max(1) as usize, pa.1.max(1) as usize);
                 }
+            }
             }
         }
         // Custom `Tab::Script` replacement editor provider (addon seam).
@@ -6420,6 +6488,9 @@ impl Editor {
                     vec![(r, rbx_dom_weak::ustr("Source"), Variant::String(text.clone()))],
                     Some(format!("source:{r:?}")),
                 );
+                if let Some(b) = self.scripts.bufs.get_mut(&r) {
+                    b.synced_text = text.clone();
+                }
             }
             let pos = word_end.map(|i| crate::plugin_host::script_docs::pos_of(&text, i));
             let typing_word = manual_trigger
@@ -6995,6 +7066,10 @@ impl Editor {
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
             }
         }
+        // Safety net: manual edits commit to Source the same frame,
+        // whichever input path produced them. No-op when the buffer
+        // already matches Source (the normal typing path above).
+        self.commit_script_buffer(r);
     }
 
     /// Global Find in All Scripts (`Ctrl+Shift+F`) modal window.
@@ -8256,6 +8331,38 @@ mod tests {
         assert!(tabs.luau.start("print(1)", None, None).unwrap().wait().is_some());
         tabs.sync_analysis(&[], true);
         assert!(tabs.bufs.is_empty());
+    }
+
+    #[test]
+    fn uncommitted_manual_edit_commits_instead_of_reverting_to_ai_source() {
+        let ctx = egui::Context::default();
+        let mut harness = crate::app::Harness::test_empty();
+        harness.no_plugins = true;
+        harness.no_addons = true;
+        let mut app = crate::app::RustudioApp::new_in(&ctx, None, None, None, harness, false);
+        let doc = &mut app.ed.game.doc;
+        let script = doc.insert(doc.workspace().unwrap(),
+            rbx_dom_weak::InstanceBuilder::new("Script").with_property("Source", "local hp = 100 -- AI"));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            app.ed.script_tab_ui(ui, script);
+        });
+        output.textures_delta.clear();
+        // Hand fix lands in the buffer without a commit (IME/touch path),
+        // then the tab is closed: Source must keep the person's edit.
+        app.ed.scripts.bufs.get_mut(&script).unwrap().text = "local hp = 250 -- hand fix".into();
+        assert!(app.ed.commit_script_buffer(script));
+        assert_eq!(
+            app.ed.game.doc.prop(script, "Source"),
+            Some(Variant::String("local hp = 250 -- hand fix".into()))
+        );
+        // A second commit is a no-op, and an unfocused frame must not
+        // revert the buffer to the old AI source.
+        assert!(!app.ed.commit_script_buffer(script));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            app.ed.script_tab_ui(ui, script);
+        });
+        output.textures_delta.clear();
+        assert_eq!(app.ed.scripts.bufs[&script].text, "local hp = 250 -- hand fix");
     }
 
     #[test]

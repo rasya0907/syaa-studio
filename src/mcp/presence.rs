@@ -1525,6 +1525,9 @@ impl crate::app::Editor {
     /// first slice immediately so the tab shows typing from frame one.
     pub(crate) fn mcp_typing_start(&mut self, r: Ref, path: String, source: String) {
         self.mcp_typing_finish();
+        // Preserve any uncommitted manual edits in Source/undo before
+        // the AI starts typing over the buffer.
+        self.commit_script_buffer(r);
         let total_chars = source.chars().count();
         // Start from the common prefix with the current source, so an
         // edit types only what changed instead of clearing the script.
@@ -1574,6 +1577,7 @@ impl crate::app::Editor {
         );
         if let Some(buf) = self.scripts.bufs.get_mut(&r) {
             buf.text = partial.clone();
+            buf.synced_text = partial.clone();
             buf.checked = None;
             buf.autocomplete.dismiss();
             buf.edited = Instant::now();
@@ -1602,6 +1606,8 @@ impl crate::app::Editor {
             .get(&t.r)
             .is_some_and(|b| b.text != t.expected);
         if user_edited {
+            // Their text wins and lands in Source, not just the buffer.
+            self.commit_script_buffer(t.r);
             return;
         }
         self.mcp.presence.typing = Some(t);
@@ -1633,7 +1639,9 @@ impl crate::app::Editor {
             .get(&t.r)
             .is_some_and(|b| b.text != t.expected);
         if user_edited {
+            let r = t.r;
             self.mcp.presence.typing = None;
+            self.commit_script_buffer(r);
             return;
         }
         // Touch/key (without an edit landing first) skips to final.

@@ -4558,6 +4558,9 @@ impl Editor {
         // ScriptEditorService documents (a tab the person closed closes its
         // document; the front one is StudioService.ActiveScript).
         for r in std::mem::take(&mut self.close_script) {
+            // Manual edits commit to Source before the tab (and its
+            // buffer) goes away; never drop them on close.
+            self.commit_script_buffer(r);
             self.live_script_closed(r);
             let tab = Tab::Script(r);
             if let Some(at) = dock.find_tab(&tab) {
@@ -5354,6 +5357,7 @@ impl TabViewer for Viewer<'_> {
             return egui_dock::tab_viewer::OnCloseResponse::Ignore;
         }
         if let Tab::Script(r) = *tab {
+            self.ed.commit_script_buffer(r);
             self.ed.live_script_closed(r);
         }
         if let Tab::PlayClient(cid) = *tab {

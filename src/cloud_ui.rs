@@ -3134,6 +3134,7 @@ impl Editor {
                         None,
                     );
                     if let Some(buf) = self.scripts.bufs.get_mut(&reference) {
+                        buf.synced_text = source.clone();
                         buf.text = source;
                     }
                 }

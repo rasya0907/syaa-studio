@@ -4164,6 +4164,7 @@ impl Editor {
             self.mobile_ui.open_drawer = Some(MobileDrawer::Scripts);
         }
         for r in std::mem::take(&mut self.close_script) {
+            self.commit_script_buffer(r);
             self.mobile_ui.open_scripts.retain(|x| *x != r);
             self.live_script_closed(r);
             if self.mobile_ui.active_script == Some(r) {
@@ -12808,6 +12809,8 @@ impl Editor {
                 });
         }
         if let Some(r) = close_one {
+            // X button: commit manual edits before closing.
+            self.commit_script_buffer(r);
             self.mobile_ui.open_scripts.retain(|x| *x != r);
             self.live_script_closed(r);
             if self.mobile_ui.active_script == Some(r) {

@@ -1044,6 +1044,7 @@ impl Editor {
     /// An open script tab shows the new Source.
     fn mcp_sync_buffer(&mut self, r: Ref, src: String) {
         if let Some(buf) = self.scripts.bufs.get_mut(&r) {
+            buf.synced_text = src.clone();
             buf.text = src;
         }
     }
@@ -1063,6 +1064,8 @@ impl Editor {
         if self.mcp.settings.typing_fx && self.live_team_create_ids().is_none() {
             self.mcp_typing_start(r, tree::path(&self.game.doc, r), src);
         } else {
+            // Preserve uncommitted manual edits in Source/undo first.
+            self.commit_script_buffer(r);
             self.game.doc.set_props("Edit script (MCP)", vec![(r, ustr("Source"), Variant::String(src.clone()))], None);
             self.mcp_sync_buffer(r, src);
             self.mcp_flush_live_edits();
