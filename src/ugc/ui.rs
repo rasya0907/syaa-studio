@@ -345,7 +345,7 @@ impl Studio {
             #[cfg(not(target_arch = "wasm32"))]
             ui.weak("Check deformation on an equipped R15 rig. Generation downloads the Roblox template once.");
             #[cfg(target_arch = "wasm32")]
-            ui.weak("Check deformation on an equipped R15 rig. Automatic cage generation is available in desktop Rustudio.");
+            ui.weak("Check deformation on an equipped R15 rig. Automatic cage generation is available in desktop Syaa Studio.");
         }
         if *fit != before {
             if preview_changed(fit, &before) {
@@ -635,7 +635,7 @@ impl Studio {
             #[cfg(not(target_arch = "wasm32"))]
             ui.label("Roblox validates each submission. Review the creator and fee before uploading. Selling an approved item is a separate step.");
             #[cfg(target_arch = "wasm32")]
-            ui.label("Export an RBXM or bundle here. Direct Marketplace submission is available in desktop Rustudio.");
+            ui.label("Export an RBXM or bundle here. Direct Marketplace submission is available in desktop Syaa Studio.");
             ui.hyperlink_to(
                 "Marketplace publishing guide",
                 "https://create.roblox.com/docs/marketplace/publish-to-marketplace",
@@ -750,7 +750,7 @@ fn setup_ui(ui: &mut Ui, plugin: bool, _state: &mut Studio) -> Option<Action> {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        ui.weak("Roblox Auto Setup, automatic cage generation, and local facial rigging are available in desktop Rustudio.");
+        ui.weak("Roblox Auto Setup, automatic cage generation, and local facial rigging are available in desktop Syaa Studio.");
         ui.separator();
     }
     ui.horizontal_wrapped(|ui| {

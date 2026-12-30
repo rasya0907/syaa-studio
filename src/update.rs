@@ -652,7 +652,7 @@ fn check_android() -> Result<Option<Release>, String> {
         .or_else(|| (abi == "arm64-v8a").then(|| apks.get("arm64-v8a")).flatten());
     let (asset, sha256) = match entry {
         Some(e) => {
-            let name = e["name"].as_str().unwrap_or("rustudio-update.apk").to_string();
+            let name = e["name"].as_str().unwrap_or("syaa-studio-update.apk").to_string();
             let dl_url = e["url"].as_str().map(str::to_string);
             let sum = e["sha256"].as_str().map(|s| s.trim().to_ascii_lowercase());
             (dl_url.map(|u| (name, u)), sum)

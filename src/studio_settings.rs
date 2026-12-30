@@ -1417,7 +1417,7 @@ impl Dialog {
     }
 
     fn row(&mut self, ui: &mut egui::Ui, i: usize, w: f32, col: f32, effective: Option<Color32>) {
-        const NO_EFFECT_TIP: &str = "No effect in rustudio yet (scripts can still read it through settings())";
+        const NO_EFFECT_TIP: &str = "No effect in Syaa Studio yet (scripts can still read it through settings())";
         let d = &DEFS[i];
         let no_effect = !has_effect(d);
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
@@ -1446,13 +1446,13 @@ impl Dialog {
         if label_elided && no_effect {
             resp.on_hover_text(format!("{}\n\n{NO_EFFECT_TIP}", d.label));
         } else if label_elided && restart {
-            resp.on_hover_text(format!("{}\n\nTakes effect after restarting rustudio.", d.label));
+            resp.on_hover_text(format!("{}\n\nTakes effect after restarting Syaa Studio.", d.label));
         } else if label_elided {
             resp.on_hover_text(d.label);
         } else if no_effect {
             resp.on_hover_text(NO_EFFECT_TIP);
         } else if restart {
-            resp.on_hover_text("Takes effect after restarting rustudio.");
+            resp.on_hover_text("Takes effect after restarting Syaa Studio.");
         }
         let (mut v, modified) = {
             let s = store().read().unwrap();

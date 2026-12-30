@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Rustudio</string>
+	<string>Syaa Studio</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -76,7 +76,7 @@
 	<key>NSBonjourServices</key>
 	<array><string>_rustudio._udp</string><string>_rustudio-join._udp</string></array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Rustudio uses the local network for nearby PC playtests, Rojo/Argon File Sync and local development relays.</string>
+	<string>Syaa Studio uses the local network for nearby PC playtests, Rojo/Argon File Sync and local development relays.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -100,7 +100,7 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>io.github.rippelz.rustudio.model</string>
+				<string>id.syaahub.studio.model</string>
 			</array>
 		</dict>
 	</array>
@@ -126,7 +126,7 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>io.github.rippelz.rustudio.model</string>
+			<string>id.syaahub.studio.model</string>
 			<key>UTTypeDescription</key>
 			<string>Roblox Model</string>
 			<key>UTTypeConformsTo</key>

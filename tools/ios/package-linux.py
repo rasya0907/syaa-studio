@@ -111,7 +111,7 @@ def link(app, sdk_version, bridge):
         "-rpath",
         "@executable_path/Frameworks",
         "-o",
-        app / "Rustudio",
+        app / "Syaa Studio",
         main,
         bridge,
         RUST_LIBRARY,
@@ -141,7 +141,7 @@ def compile_icons(stage, app):
     (icons / "Contents.json").write_text(json.dumps(info))
     run(
         "magick",
-        ROOT / "assets/icons/rustudio-1024.png",
+        ROOT / "assets/icons/syaa-studio-1024.png",
         "-background",
         "#1c1d22",
         "-alpha",
@@ -187,7 +187,7 @@ def compile_icons(stage, app):
 
 def archive(stage, app, output):
     # Require MH_EXECUTE for ARM64, LC_BUILD_VERSION for physical iOS and LC_MAIN.
-    data = (app / "Rustudio").read_bytes()
+    data = (app / "Syaa Studio").read_bytes()
     magic, cpu, _, kind, count = struct.unpack_from("<5I", data)
     commands = {}
     pos = 32
@@ -211,9 +211,9 @@ def archive(stage, app, output):
             if path.is_file():
                 ipa.write(path, path.relative_to(stage))
     with zipfile.ZipFile(tmp) as ipa:
-        prefix = "Payload/Rustudio.app/"
+        prefix = "Payload/Syaa Studio.app/"
         if ipa.testzip() or not (
-            ipa.getinfo(prefix + "Rustudio").external_attr >> 16 & 0o111
+            ipa.getinfo(prefix + "Syaa Studio").external_attr >> 16 & 0o111
         ):
             raise ValueError("Corrupt IPA or missing executable permissions")
         for name in ("Info.plist", "Assets.car", "api-dump.json"):
@@ -234,20 +234,20 @@ def xtool_project(stage, app, info, output):
     files = sorted(
         p.relative_to(app)
         for p in app.rglob("*")
-        if p.is_file() and p not in (app / "Info.plist", app / "Rustudio")
+        if p.is_file() and p not in (app / "Info.plist", app / "Syaa Studio")
     )
     resources = sorted({p.parts[0] for p in files})
     manifest = {
         "schemaVersion": 1,
-        "name": "Rustudio",
+        "name": "Syaa Studio",
         "bundleIdentifier": info["CFBundleIdentifier"],
         "deploymentTarget": "16.0",
         "shortVersion": info["CFBundleShortVersionString"],
         "buildVersion": info["CFBundleVersion"],
-        "executableTarget": "Rustudio",
+        "executableTarget": "Syaa Studio",
         "targets": [
             {
-                "name": "Rustudio",
+                "name": "Syaa Studio",
                 "sources": sources,
                 "swiftFlags": ["-swift-version", "5"],
                 "parseAsLibrary": True,
@@ -314,16 +314,16 @@ def main():
     bridge = compile_bridge(build)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         stage = Path(tmp)
-        app = stage / "Payload/Rustudio.app"
+        app = stage / "Payload/Syaa Studio.app"
         app.mkdir(parents=True)
         link(app, sdk_version, bridge)
         info = plistlib.loads((IOS / "Info.plist").read_bytes())
         # Use the system launch screen instead of requiring Xcode's storyboard compiler.
         info.pop("UILaunchStoryboardName", None)
         info.update(
-            CFBundleExecutable="Rustudio",
-            CFBundleName="Rustudio",
-            CFBundleIdentifier=os.getenv("IOS_BUNDLE_ID", "io.github.rippelz.rustudio"),
+            CFBundleExecutable="Syaa Studio",
+            CFBundleName="Syaa Studio",
+            CFBundleIdentifier=os.getenv("IOS_BUNDLE_ID", "id.syaahub.studio"),
             CFBundleShortVersionString=re.split("[-+]", version)[0],
             CFBundleVersion=os.getenv("IOS_BUILD_NUMBER", "1"),
             UIDeviceFamily=[1, 2],
@@ -346,9 +346,9 @@ def main():
         shutil.copyfile(ROOT / "api-dump.json", app / "api-dump.json")
         if (ROOT / "plugins").is_dir():
             shutil.copytree(ROOT / "plugins", app / "plugins", symlinks=True)
-        archive(stage, app, OUT / f"Rustudio-{version}-ios-arm64-unsigned.ipa")
+        archive(stage, app, OUT / f"syaa-studio-{version}-ios-arm64-unsigned.ipa")
         if "--xtool-mobile" in sys.argv[2:]:
-            xtool_project(stage, app, info, OUT / f"Rustudio-{version}-xtool-mobile.zip")
+            xtool_project(stage, app, info, OUT / f"syaa-studio-{version}-xtool-mobile.zip")
 
 
 if __name__ == "__main__":

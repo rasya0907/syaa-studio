@@ -2134,7 +2134,7 @@ impl Editor {
     }
 
     /// Hover tooltip explaining why a ribbon button is currently disabled.
-    /// Only truly unimplemented actions say "not in rustudio yet"; implemented
+    /// Only truly unimplemented actions say "not in Syaa Studio yet"; implemented
     /// buttons explain the actual reason (selection, Play mode, viewport focus,
     /// or plugin availability).
     pub(crate) fn disabled_ribbon_tooltip(&self, action: &str, label: &str) -> String {
@@ -3324,12 +3324,12 @@ mod tests {
         for (action, label) in implemented {
             let tip = ed.disabled_ribbon_tooltip(action, label);
             assert!(
-                !tip.contains("not in rustudio yet"),
-                "implemented action {action:?} must not say 'not in rustudio yet', got: {tip:?}"
+                !tip.contains("not in Syaa Studio yet"),
+                "implemented action {action:?} must not say 'not in Syaa Studio yet', got: {tip:?}"
             );
         }
 
-        // Genuinely unimplemented buttons still report "not in rustudio yet".
+        // Genuinely unimplemented buttons still report "not in Syaa Studio yet".
         for (action, label) in [
             ("texture_tool", "Texture"),
             ("graph_editor", "Graph Editor"),
@@ -3337,8 +3337,8 @@ mod tests {
         ] {
             let tip = ed.disabled_ribbon_tooltip(action, label);
             assert!(
-                tip.contains("not in rustudio yet"),
-                "unimplemented action {action:?} should say 'not in rustudio yet', got: {tip:?}"
+                tip.contains("not in Syaa Studio yet"),
+                "unimplemented action {action:?} should say 'not in Syaa Studio yet', got: {tip:?}"
             );
         }
     }

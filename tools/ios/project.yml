@@ -1,6 +1,6 @@
 name: Rustudio
 options:
-  bundleIdPrefix: io.github.rippelz
+  bundleIdPrefix: id.syaahub
   deploymentTarget:
     iOS: "15.0"
   createIntermediateGroups: true
@@ -24,8 +24,8 @@ targets:
       base:
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        PRODUCT_NAME: Rustudio
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.rippelz.rustudio
+        PRODUCT_NAME: Syaa Studio
+        PRODUCT_BUNDLE_IDENTIFIER: id.syaahub.studio
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

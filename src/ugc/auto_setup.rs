@@ -916,10 +916,10 @@ impl Panel {
                     ui.selectable_value(&mut o.avatar, name, name);
                 }
             });
-            ui.checkbox(&mut o.client_import, "Import and upload GLB in Rustudio")
+            ui.checkbox(&mut o.client_import, "Import and upload GLB in Syaa Studio")
                 .on_hover_text("Download the generated GLB and upload it as a Roblox model instead of having the Auto Setup server create the model.");
             if o.client_import {
-                ui.label("Rustudio will upload the generated model, meshes and textures to Roblox before insertion. This does not list them on Marketplace.");
+                ui.label("Syaa Studio will upload the generated model, meshes and textures to Roblox before insertion. This does not list them on Marketplace.");
             }
             ui.checkbox(&mut o.reduce, "Reduce triangle count");
             ui.checkbox(&mut o.extra_joints, "Additional R15 joints");
