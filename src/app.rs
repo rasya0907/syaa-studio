@@ -573,6 +573,7 @@ pub struct RustudioApp {
     watchdog: crate::frame_watchdog::Watchdog,
     updater: crate::update::Updater,
     syaa_update: crate::syaa_update::UpdatePopup,
+    syaa_disclaimer: crate::syaa_disclaimer::DisclaimerPopup,
     pub(crate) last_ui_frame: Option<Instant>,
     last_plugin_tick: Instant,
     plugins_ticked_between_frames: bool,
@@ -1244,6 +1245,7 @@ impl RustudioApp {
             watchdog: crate::frame_watchdog::Watchdog::new(egui_ctx.clone()),
             updater: crate::update::Updater::start(),
             syaa_update: crate::syaa_update::UpdatePopup::start(),
+            syaa_disclaimer: crate::syaa_disclaimer::DisclaimerPopup::start(),
             last_ui_frame: None,
             last_plugin_tick: Instant::now(),
             plugins_ticked_between_frames: false,
@@ -7041,7 +7043,14 @@ impl RustudioApp {
         if let crate::update::Action::Restart = self.updater.show(&ctx) {
             ed.request(PendingAction::Restart);
         }
-        self.syaa_update.show(&ctx);
+        // Disclaimer pertama install: sesudah Setup Screen selesai
+        // (jangan numpuk di atasnya), dan popup update menunggu
+        // giliran selama disclaimer masih tampil.
+        let disclaimer_showing =
+            !ed.ui.setup_open && self.syaa_disclaimer.show(&ctx);
+        if !disclaimer_showing {
+            self.syaa_update.show(&ctx);
+        }
         ed.game.frame_no += 1;
         let frame_start = Instant::now();
         let now = rustudio_core::sim_clock::wall();

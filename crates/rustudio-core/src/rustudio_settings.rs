@@ -1340,6 +1340,21 @@ pub fn set_setup_done(done: bool) {
     flush();
 }
 
+/// Whether the first-install disclaimer popup has been read and dismissed.
+/// Shown once, then never again; the key must stay in `bool_default`'s
+/// off-default list or `set_bool(true)` would be discarded as the default.
+pub fn syaa_disclaimer_seen() -> bool {
+    if std::env::var_os("RUSTUDIO_SKIP_DISCLAIMER").is_some() {
+        return true;
+    }
+    resolve_bool_off_default(None, saved("syaa_disclaimer_seen").as_ref())
+}
+
+pub fn set_syaa_disclaimer_seen(seen: bool) {
+    set_bool("syaa_disclaimer_seen", seen);
+    flush();
+}
+
 /// The solver: `RUSTUDIO_SOLVER` (as before: unset/empty/studio, rapier,
 /// studio-nextgen; anything else studio with a note), then saved, then studio.
 pub fn resolve_solver(env: Option<&str>, saved: Option<&Value>) -> SolverKind {
@@ -2012,6 +2027,7 @@ pub fn bool_default(key: &str) -> bool {
             | "hide_ai_features"
             | "debug_logging"
             | "setup_done"
+            | "syaa_disclaimer_seen"
             // Theme markers default OFF (their readers use
             // resolve_bool_off_default); without these entries set_bool
             // treated `true` as the default and never stored them.
@@ -3329,6 +3345,13 @@ mod tests {
         assert_eq!(saved("setup_done"), Some(json!(true)));
         set_bool("setup_done", false);
         assert_eq!(saved("setup_done"), None);
+        // Disclaimer flag: default off, `true` must really be stored or
+        // the first-install popup would reappear on every launch.
+        assert!(!bool_default("syaa_disclaimer_seen"));
+        set_bool("syaa_disclaimer_seen", true);
+        assert_eq!(saved("syaa_disclaimer_seen"), Some(json!(true)));
+        set_bool("syaa_disclaimer_seen", false);
+        assert_eq!(saved("syaa_disclaimer_seen"), None);
     }
 
     #[test]
