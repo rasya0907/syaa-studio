@@ -210,7 +210,10 @@ pub const RUSTUDIO_PAGE: usize = 0;
 /// presets and permissions are reachable (and identical) from Settings on
 /// the start page too, without opening a place first.
 pub const MCP_PAGE: usize = 1;
-pub const PAGES: &[&str] = &["Syaa Studio", "MCP & AI", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
+/// Feedback page: form laporan bug/saran + lampiran foto/video
+/// (src/syaa_feedback.rs), kirim ke syaastudio.vercel.app/api/feedback.
+pub const FEEDBACK_PAGE: usize = 2;
+pub const PAGES: &[&str] = &["Syaa Studio", "MCP & AI", "Feedback", "Studio", "Selection", "Script Editor", "Diagnostics", "Network", "Physics", "Rendering"];
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -991,6 +994,10 @@ pub struct Dialog {
     pub open_import_studio_requested: bool,
     /// Set by the MCP & AI page's button: open the shared MCP panel.
     pub open_mcp_requested: bool,
+    /// Feedback form state (Settings > Feedback).
+    pub feedback: crate::syaa_feedback::Feedback,
+    /// Set by the Feedback page's attach button: open the gallery picker.
+    pub pick_feedback_requested: bool,
     #[cfg(target_arch = "wasm32")]
     web_debug_tag: Option<String>,
     #[cfg(target_arch = "wasm32")]
@@ -1147,6 +1154,11 @@ impl Dialog {
                     q.is_empty()
                         || "mcp & ai mcp ai server preset izin permission sambungkan connect token relay"
                             .contains(&q)
+                } else if i == FEEDBACK_PAGE {
+                    let q = self.search.trim().to_lowercase();
+                    q.is_empty()
+                        || "feedback bug saran laporan lapor crash error masukan"
+                            .contains(&q)
                 } else {
                     DEFS.iter().any(|d| d.page == PAGES[i] && self.matches(d))
                 }
@@ -1291,6 +1303,14 @@ impl Dialog {
         }
         if self.page == MCP_PAGE {
             return self.mcp_grid(ui);
+        }
+        if self.page == FEEDBACK_PAGE {
+            let mut pick = false;
+            self.feedback.ui(ui, &mut pick);
+            if pick {
+                self.pick_feedback_requested = true;
+            }
+            return;
         }
         let page = PAGES[self.page];
         let rows: Vec<usize> = (0..DEFS.len()).filter(|&i| DEFS[i].page == page && self.matches(&DEFS[i])).collect();

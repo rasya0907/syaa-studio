@@ -63,6 +63,8 @@ pub enum Purpose {
     AssistantAttach,
     /// AI Generator > Attach a reference image for 3D Mesh / Procedural / Texture generation.
     GeneratorImage,
+    /// Settings > Feedback > Lampirkan foto/video dari galeri.
+    FeedbackAttach,
 }
 
 pub enum Kind {

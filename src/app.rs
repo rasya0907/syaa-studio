@@ -2111,6 +2111,15 @@ impl Editor {
     pub fn poll_file_dialogs(&mut self) {
         use crate::file_dialog::Purpose;
         #[cfg(target_arch = "wasm32")]
+        if self.dialogs.pending_multi_bytes_is(&Purpose::FeedbackAttach) {
+            if let Some((_, files)) = self.dialogs.poll_multi_bytes() {
+                if !files.is_empty() {
+                    self.ui.studio_settings.feedback.attach_bytes(files);
+                }
+                return;
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
         if self.dialogs.pending_multi_bytes_is(&Purpose::AssistantAttach) {
             if let Some((_, files)) = self.dialogs.poll_multi_bytes() {
                 if !files.is_empty() {
@@ -2198,6 +2207,9 @@ impl Editor {
                 match purpose {
                     Purpose::AssetManagerImport => self.asset_manager_import_files(paths),
                     Purpose::AssistantAttach => self.assistant_attach_files(paths),
+                    Purpose::FeedbackAttach => {
+                        self.ui.studio_settings.feedback.attach_files(paths)
+                    }
                     Purpose::ImportLocalPlugins => {
                         let mut imported: Vec<String> = Vec::new();
                         let mut last_err: Option<String> = None;
@@ -2447,6 +2459,9 @@ impl Editor {
             Purpose::GameSettingsIcon => self.game_settings_picked_image(true, path),
             Purpose::GameSettingsThumbnail => self.game_settings_picked_image(false, path),
             Purpose::AssistantAttach => self.assistant_attach_files(vec![path]),
+            Purpose::FeedbackAttach => {
+                self.ui.studio_settings.feedback.attach_files(vec![path])
+            }
             Purpose::GeneratorImage => {
                 if let Ok(bytes) = std::fs::read(&path) {
                     let name = path

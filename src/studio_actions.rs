@@ -1834,6 +1834,15 @@ impl Editor {
         if std::mem::take(&mut self.ui.studio_settings.open_import_studio_requested) {
             self.ui.studio_import.open_dialog();
         }
+        if std::mem::take(&mut self.ui.studio_settings.pick_feedback_requested) {
+            // Feedback > Lampirkan foto/video: picker galeri yang sama
+            // dengan lampiran AI Assistant (Android: ios_dialog shim).
+            let d = rfd::AsyncFileDialog::new()
+                .set_title("Lampirkan Foto/Video")
+                .add_filter("Foto & Video", crate::syaa_feedback::ATTACH_EXTS);
+            self.dialogs
+                .start_multi(crate::file_dialog::Purpose::FeedbackAttach, d);
+        }
         if std::mem::take(&mut self.ui.studio_settings.open_mcp_requested) {
             // Same panel/state as the editor's MCP entry; works from the
             // start page too (mcp_windows runs there as well).
