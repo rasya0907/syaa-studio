@@ -394,12 +394,35 @@ pub(crate) fn load_outcome(user: &str) -> Result<LoadOutcome> {
 
 #[cfg(all(not(test), any(target_os = "ios", target_os = "android")))]
 pub(crate) fn save(user: &str, secret: &[u8]) -> Result<StorageBackend> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    // Atomic replace with fsync: iOS may kill the app right after sign-in
+    // (the user switches back to Safari), and a torn direct write would
+    // leave an empty/truncated session file that reads as signed out.
     let p = mobile_secret_path(user);
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     }
-    std::fs::write(&p, secret)?;
+    let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(secret)?;
+        file.sync_all()
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    if let Err(e) = std::fs::rename(&tmp, &p) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
     Ok(StorageBackend::Keyring)
 }

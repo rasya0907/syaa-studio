@@ -761,23 +761,23 @@ impl Account {
         self.adding_pending = true;
         let view = QuickView::default();
         let (code, note, stop) = (view.code.clone(), view.note.clone(), view.stop.clone());
-        *note.lock().unwrap() = "Getting a code from Roblox…".into();
+        *note.lock().unwrap() = "Meminta kode dari Roblox…".into();
         self.quick = Some(view);
         #[cfg(not(target_arch = "wasm32"))]
         self.connect("Signing in with the browser", true, move |cfg| {
             let fail = |m: String| SignedOut::Rejected(m);
             let q = QuickLogin::start().map_err(|e| fail(e.to_string()))?;
             *code.lock().unwrap() = Some(q.code.clone());
-            *note.lock().unwrap() = "Waiting for you to enter the code…".into();
-            let mut why = "the sign-in code expired; try again".to_string();
+            *note.lock().unwrap() = "Menunggu kamu memasukkan kode di browser…".into();
+            let mut why = "Kode masuk kedaluwarsa. Coba lagi dengan kode baru.".to_string();
             let got = q
                 .wait(&|| stop.load(Ordering::Relaxed), &mut |st| {
                     let line = match st {
-                        QuickStatus::UserLinked(Some(name)) => format!("Confirm as @{name} in your browser…"),
-                        QuickStatus::UserLinked(None) => "Confirm in your browser…".into(),
-                        QuickStatus::Validated => "Confirmed, signing in…".into(),
+                        QuickStatus::UserLinked(Some(name)) => format!("Setujui masuk sebagai @{name} di browser…"),
+                        QuickStatus::UserLinked(None) => "Setujui masuk di browser…".into(),
+                        QuickStatus::Validated => "Sudah disetujui, menyelesaikan masuk…".into(),
                         QuickStatus::Cancelled => {
-                            why = "the sign-in was turned down in the browser".into();
+                            why = "Masuk ditolak di browser. Coba lagi kalau memang kamu yang menolak.".into();
                             return;
                         }
                         _ => return,
@@ -787,7 +787,7 @@ impl Account {
                 .map_err(|e| fail(e.to_string()))?;
             match got {
                 Some(raw) => Client::sign_in_with(cfg, &raw),
-                None if stop.load(Ordering::Relaxed) => Err(fail("sign-in cancelled".into())),
+                None if stop.load(Ordering::Relaxed) => Err(fail("Masuk dibatalkan.".into())),
                 None => Err(fail(why)),
             }
         });
@@ -802,18 +802,18 @@ impl Account {
                 let step: Result<Client, SignedOut> = async {
                     let q = QuickLogin::start().await.map_err(|e| fail(e.to_string()))?;
                     *code.lock().unwrap() = Some(q.code.clone());
-                    *note.lock().unwrap() = "Waiting for you to enter the code…".into();
-                    let mut why = "the sign-in code expired; try again".to_string();
+                    *note.lock().unwrap() = "Menunggu kamu memasukkan kode di browser…".into();
+                    let mut why = "Kode masuk kedaluwarsa. Coba lagi dengan kode baru.".to_string();
                     let got = q
                         .wait(stop.clone(), &mut |st| {
                             let line = match st {
                                 QuickStatus::UserLinked(Some(name)) => {
-                                    format!("Confirm as @{name} in your browser…")
+                                    format!("Setujui masuk sebagai @{name} di browser…")
                                 }
-                                QuickStatus::UserLinked(None) => "Confirm in your browser…".into(),
-                                QuickStatus::Validated => "Confirmed, signing in…".into(),
+                                QuickStatus::UserLinked(None) => "Setujui masuk di browser…".into(),
+                                QuickStatus::Validated => "Sudah disetujui, menyelesaikan masuk…".into(),
                                 QuickStatus::Cancelled => {
-                                    why = "the sign-in was turned down in the browser".into();
+                                    why = "Masuk ditolak di browser. Coba lagi kalau memang kamu yang menolak.".into();
                                     return;
                                 }
                                 _ => return,
@@ -824,7 +824,7 @@ impl Account {
                         .map_err(|e| fail(e.to_string()))?;
                     match got {
                         Some(raw) => Client::sign_in_with_async(cfg.clone(), &raw).await,
-                        None if stop.load(Ordering::Relaxed) => Err(fail("sign-in cancelled".into())),
+                        None if stop.load(Ordering::Relaxed) => Err(fail("Masuk dibatalkan.".into())),
                         None => Err(fail(why)),
                     }
                 }

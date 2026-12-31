@@ -6,7 +6,7 @@
 //! never read.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::{session::session_agent, Result};
 
@@ -99,7 +99,7 @@ impl QuickLogin {
         let (status, text) = call(&session_agent(), CREATE, &serde_json::json!({}))?;
         if status != 200 {
             return Err(err(format!(
-                "Roblox didn't give a sign-in code (HTTP {status}{})",
+                "Roblox belum memberi kode masuk (HTTP {status}{}). Coba lagi sebentar lagi.",
                 roblox_error(&text).map(|m| format!(": {m}")).unwrap_or_default()
             )));
         }
@@ -107,7 +107,7 @@ impl QuickLogin {
         let field = |k: &str| v.get(k).and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_owned);
         match (field("code"), field("privateKey")) {
             (Some(code), Some(private_key)) => Ok(QuickLogin { code, private_key }),
-            _ => Err(err("Roblox's sign-in code reply had no code")),
+            _ => Err(err("Balasan Roblox tidak berisi kode masuk. Coba lagi.")),
         }
     }
 
@@ -123,7 +123,7 @@ impl QuickLogin {
             return Ok(QuickStatus::Expired);
         }
         if status != 200 {
-            return Err(err(format!("Roblox's sign-in check failed (HTTP {status})")));
+            return Err(err(format!("Pengecekan kode masuk ke Roblox gagal (HTTP {status}). Tetap di jaringan yang sama, nanti dicoba lagi otomatis.")));
         }
         let v: serde_json::Value = serde_json::from_str(&text)?;
         Ok(match v.get("status").and_then(|s| s.as_str()).unwrap_or("") {
@@ -137,13 +137,28 @@ impl QuickLogin {
         })
     }
 
-    /// Trades a confirmed code for a session: the `.ROBLOSECURITY` value.
-    pub fn finish(&self) -> Result<String> {
+    /// One attempt at trading a confirmed code for a session. The bool in
+    /// the error says whether another attempt is worthwhile: Roblox binds a
+    /// confirmed code to the network it was confirmed from, and on iOS the
+    /// first exchange after returning from Safari often lands on a changed
+    /// network (Wi-Fi/cellular switch, Private Relay, a stale socket) and
+    /// answers 403 "The network changed during sign-in". That refusal is
+    /// transient once the network settles, so it must be retried with the
+    /// same confirmed code instead of abandoning a sign-in Roblox already
+    /// approved in the browser.
+    fn finish_once(&self) -> std::result::Result<String, (crate::Error, bool)> {
+        // A fresh agent per attempt: no pooled connection from before the
+        // app was backgrounded, whose source address may be the old network.
         let agent = session_agent();
         let body = serde_json::json!({ "ctype": "AuthToken", "cvalue": self.code, "password": self.private_key });
         let mut csrf: Option<String> = None;
         for _ in 0..2 {
-            let r = post(&agent, LOGIN, &body, csrf.as_deref())?;
+            let r = match post(&agent, LOGIN, &body, csrf.as_deref()) {
+                Ok(r) => r,
+                // A transport failure here (socket cut while switching
+                // apps) is exactly the transient case worth retrying.
+                Err(e) => return Err((e, true)),
+            };
             let fresh = r.headers().get("x-csrf-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
             let cookie = r
                 .headers()
@@ -165,14 +180,56 @@ impl QuickLogin {
                 continue;
             }
             if challenged {
-                return Err(err("Roblox wants an extra verification step for this sign-in; paste the cookie instead"));
+                return Err((err("Roblox minta verifikasi tambahan untuk masuk ini. Selesaikan verifikasi di browser, lalu coba masuk lagi."), false));
             }
-            return Err(err(format!(
-                "Roblox didn't sign in (HTTP {status}{})",
-                roblox_error(&text).map(|m| format!(": {m}")).unwrap_or_default()
-            )));
+            let network_changed = status == 403
+                && roblox_error(&text).is_some_and(|m| m.to_ascii_lowercase().contains("network changed"));
+            let retryable = network_changed || status == 429 || status >= 500;
+            let msg = if network_changed {
+                "Jaringan berubah saat masuk, jadi Roblox menolak pertukaran kode yang sudah kamu setujui. Tetap di jaringan yang sama (jangan ganti Wi-Fi/data/VPN), lalu coba lagi dengan kode baru kalau masih gagal.".to_string()
+            } else {
+                format!(
+                    "Roblox belum menyelesaikan masuk (HTTP {status}{}). Coba lagi sebentar lagi.",
+                    roblox_error(&text).map(|m| format!(": {m}")).unwrap_or_default()
+                )
+            };
+            return Err((err(msg), retryable));
         }
-        Err(err("Roblox kept refusing the sign-in token"))
+        Err((err("Roblox terus menolak kode masuk. Coba lagi dengan kode baru."), true))
+    }
+
+    /// Trades a confirmed code for a session: the `.ROBLOSECURITY` value.
+    /// Retries transient refusals (403 network-changed, 429, 5xx, transport
+    /// cuts) with the same confirmed code, waiting out app suspension so
+    /// polling/exchange resumes when the app returns to the foreground.
+    pub fn finish(&self) -> Result<String> {
+        self.finish_retry(&|| false)
+    }
+
+    fn finish_retry(&self, stop: &dyn Fn() -> bool) -> Result<String> {
+        let mut last: Option<crate::Error> = None;
+        for attempt in 0..12 {
+            if attempt > 0 {
+                // Back off while the network settles; pause entirely while
+                // backgrounded so attempts are not burned in Safari.
+                let mut waited = 0;
+                while waited < 12 {
+                    if stop() {
+                        return Err(err("Masuk dibatalkan."));
+                    }
+                    if !APP_SUSPENDED.load(Ordering::Relaxed) {
+                        waited += 1;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            match self.finish_once() {
+                Ok(c) => return Ok(c),
+                Err((e, false)) => return Err(e),
+                Err((e, true)) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| err("Roblox belum menyelesaikan masuk. Coba lagi dengan kode baru.")))
     }
 
     /// Checks every couple of seconds until the code is confirmed, turned
@@ -182,7 +239,6 @@ impl QuickLogin {
     pub fn wait(&self, stop: &dyn Fn() -> bool, on_status: &mut dyn FnMut(&QuickStatus)) -> Result<Option<String>> {
         let mut last = QuickStatus::Created;
         let mut consecutive_errs = 0u32;
-        let started = Instant::now();
         // Roblox quick-login codes live ~5 minutes; on mobile, transient DNS /
         // socket errors while switching to/from the browser should not abort
         // the login flow after 10 seconds.
@@ -209,7 +265,7 @@ impl QuickLogin {
                         continue;
                     }
                     consecutive_errs += 1;
-                    if consecutive_errs >= max_errs || started.elapsed() >= Duration::from_secs(330) {
+                    if consecutive_errs >= max_errs {
                         return Err(e);
                     }
                     for _ in 0..8 {
@@ -226,7 +282,13 @@ impl QuickLogin {
                 last = now.clone();
             }
             match now {
-                QuickStatus::Validated => return self.finish().map(Some),
+                QuickStatus::Validated => {
+                    return match self.finish_retry(stop) {
+                        Ok(c) => Ok(Some(c)),
+                        Err(_) if stop() => Ok(None),
+                        Err(e) => Err(e),
+                    }
+                }
                 QuickStatus::Cancelled | QuickStatus::Expired => return Ok(None),
                 _ => {}
             }
@@ -238,5 +300,15 @@ impl QuickLogin {
                 std::thread::sleep(Duration::from_millis(250));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn network_changed_is_the_retryable_403() {
+        let text = r#"{"errors":[{"message":"The network changed during sign-in. Please start sign-in again with a new code"}]}"#;
+        assert!(super::roblox_error(text)
+            .is_some_and(|m| m.to_ascii_lowercase().contains("network changed")));
     }
 }
