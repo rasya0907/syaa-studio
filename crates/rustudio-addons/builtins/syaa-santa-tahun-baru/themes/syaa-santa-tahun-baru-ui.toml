@@ -1,0 +1,61 @@
+id = "syaahub.santa-tahun-baru"
+name = "Santa Tahun Baru"
+appearance = "dark"
+
+[colors]
+bg = "#0b1712"
+panel = "#12241a"
+panel_alt = "#1d3a28"
+panel_dark = "#0d1d14"
+menu_bar = "#08120d"
+active_tab = "#7a1420"
+divider = "#2e5238"
+text = "#fff6e5"
+text_dim = "#d8cdb4"
+accent = "#d7263d"
+select = "#f2c14e"
+select_bg = "#8f1d2c"
+hover_bg = "#1d3a28"
+hover_3d = "#f2c14e"
+faint_bg = "#0f2016"
+info = "#a8e6cf"
+warn = "#f2c14e"
+error = "#ff7a72"
+success = "#4ec978"
+selection_text = "#ffffff"
+device_bar_bg = "#08120d"
+device_pill_bg = "#1d3a28"
+device_pill_open_bg = "#fff6e5"
+device_frame_body = "#000000"
+device_frame_body_grey = "#0b1712"
+device_side_button = "#2e5238"
+device_bezel_feature = "#12241a"
+device_chip_bg = "#1d3a28"
+
+[metrics]
+corner_radius_window = 20
+corner_radius_widget = 14
+item_spacing = [7.0, 5.0]
+button_padding = [7.0, 3.0]
+tab_bar_height = 26.0
+dock_separator_width = 2.0
+
+[chrome.surfaces.ribbon]
+horizontal = true
+colors = ["#0d1d14", "#14532d", "#7a1420", "#d7263d"]
+stops = [0.0, 0.45, 0.8, 1.0]
+
+[chrome.surfaces.welcome]
+colors = ["#0b1712", "#14532d", "#7a1420"]
+stops = [0.0, 0.6, 1.0]
+
+[chrome.surfaces.selection]
+colors = ["#8f1d2c"]
+
+[chrome.surfaces.card]
+colors = ["#12241a", "#17301f"]
+stops = [0.0, 1.0]
+
+[chrome.surfaces.menu]
+colors = ["#0d1d14", "#7a1420"]
+stops = [0.0, 1.0]

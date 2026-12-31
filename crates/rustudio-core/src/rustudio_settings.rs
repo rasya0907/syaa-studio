@@ -323,6 +323,14 @@ pub const OPTS: &[Opt] = &[
         kind: OptKind::UiTheme,
     },
     Opt {
+        key: "syaa_santa_snow",
+        cat: "Appearance",
+        label: "Salju Santa Tahun Baru (Snow)",
+        desc: "Salju halus jatuh pelan di latar UI saat tema Santa Tahun Baru dipilih. Tidak menutupi teks/tombol, berhenti saat Play dan Mode Ringan. Matikan kalau mengganggu.",
+        env: "RUSTUDIO_SANTA_SNOW",
+        kind: OptKind::Bool,
+    },
+    Opt {
         key: "addon_script_theme",
         cat: "Script Editor",
         label: "Tema sintaks script (Script syntax theme)",
@@ -1355,6 +1363,12 @@ pub fn set_syaa_disclaimer_seen(seen: bool) {
     flush();
 }
 
+/// Salju halus tema Santa Tahun Baru (default nyala, bisa dimatikan di
+/// Settings > Appearance; hanya tampil saat tema itu dipilih).
+pub fn syaa_santa_snow() -> bool {
+    resolve_bool_on_default(None, saved("syaa_santa_snow").as_ref())
+}
+
 /// Unix time until which an optional update popup stays snoozed
 /// (user tapped "Nanti": show again tomorrow, not every open).
 pub fn syaa_update_snooze_until() -> i64 {
@@ -1980,6 +1994,7 @@ pub fn shown(o: &Opt) -> Shown {
         "builtin_animation_editor" => Shown::Choice(usize::from(builtin_tool_impl(BuiltinTool::AnimationEditor) == ToolImpl::Roblox)),
         "builtin_ui_editor" => Shown::Choice(usize::from(builtin_tool_impl(BuiltinTool::UiEditor) == ToolImpl::Roblox)),
         "addon_ui_theme" => Shown::Text(addon_ui_theme()),
+        "syaa_santa_snow" => Shown::Bool(syaa_santa_snow()),
         "addon_script_theme" => Shown::Text(addon_script_theme()),
         "addon_icon_pack" => Shown::Text(addon_icon_pack()),
         "addon_font_pack" => Shown::Text(addon_font_pack()),

@@ -14,7 +14,7 @@ const STATUS_URL: &str = "https://syaastudio.vercel.app/api/status";
 /// `SYAA_APP_VERSION` (tools/android/build-apk.sh); fallback = rilis kini.
 const OWN_VERSION: &str = match option_env!("SYAA_APP_VERSION") {
     Some(v) => v,
-    None => "1.0.2",
+    None => "1.0.3",
 };
 
 /// Patch terpasang di build ini. Server menaikkan `patch` untuk update

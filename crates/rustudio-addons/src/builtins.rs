@@ -3,6 +3,7 @@
 /// Syaa Studio fork: default UI theme is the Syaa Hub theme (see builtins/syaa-*).
 pub const DEFAULT_UI_THEME_ID: &str = "syaahub.syaa-hub";
 pub const SYAA_HUB_THEME_ID: &str = "syaahub.syaa-hub";
+pub const SANTA_TAHUN_BARU_THEME_ID: &str = "syaahub.santa-tahun-baru";
 pub const STUDIO_LIGHT_THEME_ID: &str = "rustudio.studio-light";
 pub const HIGH_CONTRAST_THEME_ID: &str = "rustudio.high-contrast";
 pub const RETRO_2013_ADDON_ID: &str = "rustudio.retro-2013";
@@ -170,6 +171,20 @@ pub const BUILTIN_ADDONS: &[BuiltinAddon] = &[
             (
                 "themes/syaa-syaa-hub-script.toml",
                 include_bytes!("../builtins/syaa-syaa-hub/themes/syaa-syaa-hub-script.toml"),
+            ),
+        ],
+        default_enabled: true,
+    },
+    BuiltinAddon {
+        manifest_toml: include_str!("../builtins/syaa-santa-tahun-baru/addon.toml"),
+        files: &[
+            (
+                "themes/syaa-santa-tahun-baru-ui.toml",
+                include_bytes!("../builtins/syaa-santa-tahun-baru/themes/syaa-santa-tahun-baru-ui.toml"),
+            ),
+            (
+                "themes/syaa-santa-tahun-baru-script.toml",
+                include_bytes!("../builtins/syaa-santa-tahun-baru/themes/syaa-santa-tahun-baru-script.toml"),
             ),
         ],
         default_enabled: true,

@@ -168,7 +168,7 @@ VERSION_CODE="${ANDROID_VERSION_CODE:-$(( ${V_MAJ:-0} * 10000000 + ${V_MIN:-0} *
 # Syaa Studio's own release version, independent of the upstream Cargo
 # version. versionCode above intentionally keeps the old formula (Cargo
 # version + growing build/run number) so install-over stays monotonic.
-APP_VERSION="${SYAA_APP_VERSION:-1.0.2}"
+APP_VERSION="${SYAA_APP_VERSION:-1.0.3}"
 # Popup update di dalam APK membandingkan versi ini dengan /api/status.
 export SYAA_APP_VERSION="$APP_VERSION"
 echo "==> Android version: $APP_VERSION (upstream $VERSION, versionCode=$VERSION_CODE, build=$BUILD_NUM)"

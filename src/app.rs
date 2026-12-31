@@ -7300,6 +7300,7 @@ impl RustudioApp {
             }
             ed.generator_floating_popovers_ui(&ctx);
         crate::christmas::paint_overlay(&ctx);
+        crate::christmas::paint_santa_snow(&ctx, ed.game.is_playing());
             finish_mobile_ime_and_clipboard(&ctx);
             #[cfg(target_arch = "wasm32")]
             self.sync_web_unsaved_guard();
@@ -8289,6 +8290,7 @@ impl RustudioApp {
         }
         ed.generator_floating_popovers_ui(&ctx);
         crate::christmas::paint_overlay(&ctx);
+        crate::christmas::paint_santa_snow(&ctx, ed.game.is_playing());
         ed.harness_tick(&ctx, &self.watchdog);
         #[cfg(unix)]
         ed.control_tick(&ctx);

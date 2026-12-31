@@ -135,6 +135,62 @@ pub fn paint_overlay(ctx: &egui::Context) {
     }
 }
 
+static SANTA_SNOW: Mutex<Vec<Flake>> = Mutex::new(Vec::new());
+
+/// Salju ambient tema Santa Tahun Baru: sedikit, pelan, alpha rendah,
+/// tidak menutupi teks/tombol. Berhenti saat Play, Mode Ringan, toggle
+/// Settings mati, atau tema lain dipilih. Repaint dibatasi ~30 fps.
+pub fn paint_santa_snow(ctx: &egui::Context, playing: bool) {
+    if playing
+        || rustudio_core::deterministic()
+        || rustudio_core::rustudio_settings::lite_mode_active()
+        || !rustudio_core::rustudio_settings::syaa_santa_snow()
+        || crate::addons::active_ui_theme_id() != rustudio_addons::SANTA_TAHUN_BARU_THEME_ID
+    {
+        return;
+    }
+    let rect = ctx.content_rect();
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.001, 0.05);
+    let t = ctx.input(|i| i.time) as f32;
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("santa_tahun_baru_snow"),
+    ));
+    let Ok(mut flakes) = SANTA_SNOW.lock() else { return };
+    const COUNT: usize = 36;
+    while flakes.len() < COUNT {
+        let depth = next_f32();
+        flakes.push(Flake {
+            x: rect.left() + next_f32() * rect.width().max(320.0),
+            y: rect.top() + next_f32() * rect.height().max(240.0),
+            vy: 16.0 + depth * 22.0,
+            radius: 1.0 + depth * 1.2,
+            phase: next_f32() * std::f32::consts::TAU,
+            sway: 6.0 + depth * 8.0,
+            alpha: (40.0 + depth * 50.0) as u8,
+        });
+    }
+    for f in flakes.iter_mut() {
+        f.y += f.vy * dt;
+        f.x += (t * 0.8 + f.phase).sin() * f.sway * dt;
+        if f.y > rect.bottom() + 4.0 {
+            f.y = rect.top() - 4.0;
+            f.x = rect.left() + next_f32() * rect.width().max(320.0);
+        }
+        if f.x < rect.left() - 4.0 {
+            f.x = rect.right() + 4.0;
+        } else if f.x > rect.right() + 4.0 {
+            f.x = rect.left() - 4.0;
+        }
+        painter.circle_filled(
+            Pos2::new(f.x, f.y),
+            f.radius,
+            Color32::from_rgba_unmultiplied(255, 255, 255, f.alpha),
+        );
+    }
+    ctx.request_repaint_after(Duration::from_millis(33));
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 const CHRISTMAS_AUDIO_OGG: &[u8] = include_bytes!("../assets/audio/christmas-hohoho.ogg");
 

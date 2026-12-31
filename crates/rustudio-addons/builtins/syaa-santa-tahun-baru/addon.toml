@@ -1,0 +1,12 @@
+schema = 1
+id = "syaahub.santa-tahun-baru"
+name = "Santa Tahun Baru"
+version = "1.0.0"
+author = "Syaa Hub"
+description = "Tema perayaan Santa + Happy New Year: merah Santa, emas, hijau pinus, salju halus jatuh pelan di latar UI (bisa dimatikan di Settings > Appearance)."
+min_rustudio = "0.11.0"
+platforms = ["desktop", "web"]
+
+[contributes]
+ui_themes = ["themes/syaa-santa-tahun-baru-ui.toml"]
+script_themes = ["themes/syaa-santa-tahun-baru-script.toml"]

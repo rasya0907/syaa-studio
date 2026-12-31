@@ -1,0 +1,63 @@
+id = "syaahub.santa-tahun-baru"
+name = "Santa Tahun Baru"
+appearance = "dark"
+
+[tokens]
+plain = "#fff6e5"
+keyword = { color = "#f2c14e", bold = true }
+bool_nil = { color = "#ffb86b", bold = true }
+type_keyword = { color = "#f2c14e", bold = true }
+global = "#ff8fa3"
+function_call = "#7ee2a8"
+method_call = "#7ee2a8"
+property = "#d9f7e3"
+self_var = { color = "#d9f7e3", italic = true }
+string = "#a6e3a1"
+string_escape = "#ffb86b"
+number = "#ffb86b"
+comment = { color = "#9db8a4", italic = true }
+operator = "#f2c14e"
+bracket = "#9db8a4"
+type_annotation = "#ffb86b"
+
+[chrome]
+background = "#0d1d14"
+gutter_bg = "#08120d"
+gutter_fg = "#9db8a4"
+gutter_active_fg = "#fff6e5"
+active_line_bg = "#1d3a2866"
+indent_guide = "#2e523866"
+indent_guide_active = "#d7263d88"
+bracket_match_bg = "#d7263d3d"
+search_match_bg = "#f2c14e38"
+search_active_bg = "#f2c14e66"
+diag_error_bg = "#ff7a7228"
+diag_warn_bg = "#f2c14e24"
+diff_added = "#4ec978"
+diff_modified = "#f2c14e"
+diff_removed = "#ff7a72"
+overview_thumb = "#9db8a464"
+overview_caret = "#d7263dd8"
+
+[autocomplete]
+menu_bg = "#08120d"
+selected_bg = "#7a1420"
+primary_text = "#fff6e5"
+secondary_text = "#d8cdb4"
+selected_text = "#ffffff"
+kind_keyword = "#f2c14e"
+kind_local = "#fff6e5"
+kind_function = "#7ee2a8"
+kind_method = "#7ee2a8"
+kind_property = "#d9f7e3"
+kind_event = "#ffb86b"
+kind_service = "#4ec978"
+kind_class = "#ffb86b"
+kind_enum = "#a6e3a1"
+kind_enum_item = "#4ec978"
+kind_instance = "#f2c14e"
+kind_global = "#ff8fa3"
+kind_field = "#d9f7e3"
+kind_type = "#ffb86b"
+kind_plugin = "#ff8fa3"
+kind_snippet = "#a6e3a1"
