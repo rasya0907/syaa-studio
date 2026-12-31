@@ -90,7 +90,7 @@ xcodebuild \
     -sdk "$SDK" \
     -arch "$ARCH" \
     -derivedDataPath "$DERIVED" \
-    MARKETING_VERSION="${SYAA_IOS_VERSION:-1.0.1}" \
+    MARKETING_VERSION="${SYAA_IOS_VERSION:-1.0.2}" \
     CURRENT_PROJECT_VERSION="$BUILD_NUM" \
     PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
     CODE_SIGNING_ALLOWED=NO \
@@ -123,7 +123,7 @@ else
     codesign --force --sign - "$PAYLOAD_DIR/Payload/Syaa Studio.app"
     codesign --verify --strict "$PAYLOAD_DIR/Payload/Syaa Studio.app"
 
-    IPA="$OUT/syaa-studio-${SYAA_IOS_VERSION:-1.0.1}-ios.ipa"
+    IPA="$OUT/syaa-studio-${SYAA_IOS_VERSION:-1.0.2}-ios.ipa"
     rm -f "$IPA"
     (cd "$PAYLOAD_DIR" && zip -qry "$IPA" Payload)
     rm -rf "$PAYLOAD_DIR"
