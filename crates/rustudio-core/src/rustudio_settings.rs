@@ -1355,6 +1355,22 @@ pub fn set_syaa_disclaimer_seen(seen: bool) {
     flush();
 }
 
+/// Unix time until which an optional update popup stays snoozed
+/// (user tapped "Nanti": show again tomorrow, not every open).
+pub fn syaa_update_snooze_until() -> i64 {
+    saved("syaa_update_snooze_until")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+}
+
+pub fn set_syaa_update_snooze_until(until: i64) {
+    set(
+        "syaa_update_snooze_until",
+        Some(serde_json::Value::from(until)),
+    );
+    flush();
+}
+
 /// The solver: `RUSTUDIO_SOLVER` (as before: unset/empty/studio, rapier,
 /// studio-nextgen; anything else studio with a note), then saved, then studio.
 pub fn resolve_solver(env: Option<&str>, saved: Option<&Value>) -> SolverKind {

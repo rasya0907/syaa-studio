@@ -14,12 +14,17 @@ const STATUS_URL: &str = "https://syaastudio.vercel.app/api/status";
 /// `SYAA_APP_VERSION` (tools/android/build-apk.sh); fallback = rilis kini.
 const OWN_VERSION: &str = match option_env!("SYAA_APP_VERSION") {
     Some(v) => v,
-    None => "1.0",
+    None => "1.0.2",
 };
+
+/// Patch terpasang di build ini. Server menaikkan `patch` untuk update
+/// kecil walau versi sama; popup muncul bila patch server lebih tinggi.
+const OWN_PATCH: u64 = 1;
 
 #[derive(Clone)]
 struct Offer {
     version: String,
+    patch: u64,
     notes: Option<String>,
     download_url: String,
     mandatory: bool,
@@ -63,7 +68,19 @@ impl UpdatePopup {
             _ => None,
         };
         match polled {
-            Some(Ok(Some(offer))) => self.state = State::Show(offer),
+            Some(Ok(Some(offer))) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                if !offer.mandatory
+                    && rustudio_core::rustudio_settings::syaa_update_snooze_until() > now
+                {
+                    self.state = State::Done;
+                } else {
+                    self.state = State::Show(offer);
+                }
+            }
             Some(Ok(None)) | Some(Err(TryRecvError::Disconnected)) => self.state = State::Done,
             Some(Err(TryRecvError::Empty)) => {
                 // Hasil cek datang dari thread latar; bangunkan UI
@@ -126,8 +143,8 @@ impl UpdatePopup {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(format!(
-                            "Syaa Studio {} sudah rilis. Kamu pakai versi {}.",
-                            offer.version, OWN_VERSION
+                            "Syaa Studio {} patch {} sudah rilis. Kamu pakai versi {} patch {}.",
+                            offer.version, offer.patch, OWN_VERSION, OWN_PATCH
                         ))
                         .size(13.0)
                         .color(egui::Color32::from_rgba_unmultiplied(220, 239, 252, 190)),
@@ -195,6 +212,11 @@ impl UpdatePopup {
                 self.state = State::Done;
             }
         } else if later && !offer.mandatory {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            rustudio_core::rustudio_settings::set_syaa_update_snooze_until(now + 86_400);
             self.state = State::Done;
         }
     }
@@ -219,11 +241,11 @@ fn check() -> Option<Offer> {
         .read_to_string()
         .ok()?;
     let feed: serde_json::Value = serde_json::from_str(&text).ok()?;
-    offer_from(&feed, OWN_VERSION, is_64bit())
+    offer_from(&feed, OWN_VERSION, OWN_PATCH, is_64bit())
 }
 
 /// Keputusan murni dari respons `/api/status` (bisa dites tanpa jaringan).
-fn offer_from(feed: &serde_json::Value, own: &str, is64: bool) -> Option<Offer> {
+fn offer_from(feed: &serde_json::Value, own: &str, own_patch: u64, is64: bool) -> Option<Offer> {
     let latest = feed["version"].as_str()?.trim().trim_start_matches('v');
     let own_v = parse_version(own)?;
     let latest_v = parse_version(latest)?;
@@ -231,8 +253,12 @@ fn offer_from(feed: &serde_json::Value, own: &str, is64: bool) -> Option<Offer> 
         .as_str()
         .and_then(parse_version)
         .unwrap_or([0, 0, 0, 0]);
-    let mandatory = own_v < min_v;
-    if !mandatory && latest_v <= own_v {
+    let server_patch = feed["patch"].as_u64().unwrap_or(0);
+    let patch_wajib = feed["patchWajib"].as_bool().unwrap_or(false);
+    let newer_version = latest_v > own_v;
+    let newer_patch = latest_v == own_v && server_patch > own_patch;
+    let mandatory = own_v < min_v || (newer_patch && patch_wajib);
+    if !mandatory && !newer_version && !newer_patch {
         return None;
     }
     let url = if is64 {
@@ -251,6 +277,7 @@ fn offer_from(feed: &serde_json::Value, own: &str, is64: bool) -> Option<Offer> 
         .map(|s| s.chars().take(300).collect());
     Some(Offer {
         version: latest.to_string(),
+        patch: server_patch,
         notes,
         download_url: url.to_string(),
         mandatory,
@@ -301,24 +328,37 @@ mod tests {
 
     #[test]
     fn newer_offers_optional_update_per_abi() {
-        let o = offer_from(&feed("1.1", "1.0"), "1.0", true).unwrap();
+        let o = offer_from(&feed("1.1", "1.0"), "1.0", 1, true).unwrap();
         assert!(!o.mandatory);
         assert!(o.download_url.ends_with("/download"));
-        let o32 = offer_from(&feed("1.1", "1.0"), "1.0", false).unwrap();
+        let o32 = offer_from(&feed("1.1", "1.0"), "1.0", 1, false).unwrap();
         assert!(o32.download_url.ends_with("abi=32"));
     }
 
     #[test]
     fn below_min_is_mandatory() {
-        let o = offer_from(&feed("1.1", "1.1"), "1.0", true).unwrap();
+        let o = offer_from(&feed("1.1", "1.1"), "1.0", 1, true).unwrap();
         assert!(o.mandatory);
     }
 
     #[test]
     fn current_or_broken_is_silent() {
-        assert!(offer_from(&feed("1.0", "1.0"), "1.0", true).is_none());
-        assert!(offer_from(&feed("sampah", "1.0"), "1.0", true).is_none());
-        assert!(offer_from(&serde_json::json!({}), "1.0", true).is_none());
+        assert!(offer_from(&feed("1.0", "1.0"), "1.0", 1, true).is_none());
+        assert!(offer_from(&feed("sampah", "1.0"), "1.0", 1, true).is_none());
+        assert!(offer_from(&serde_json::json!({}), "1.0", 1, true).is_none());
+    }
+
+    #[test]
+    fn same_version_higher_patch_offers() {
+        let mut f = feed("1.0.2", "1.0");
+        f["patch"] = serde_json::json!(2);
+        let o = offer_from(&f, "1.0.2", 1, true).unwrap();
+        assert!(!o.mandatory);
+        assert_eq!(o.patch, 2);
+        f["patchWajib"] = serde_json::json!(true);
+        assert!(offer_from(&f, "1.0.2", 1, true).unwrap().mandatory);
+        f["patch"] = serde_json::json!(1);
+        assert!(offer_from(&f, "1.0.2", 1, true).is_none());
     }
 
     #[test]
