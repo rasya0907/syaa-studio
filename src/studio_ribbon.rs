@@ -1985,6 +1985,17 @@ impl Editor {
             }
         }
 
+        // Santa Tahun Baru ribbon accent: small snowman at the right end,
+        // only when the ribbon content leaves clear space for it.
+        if crate::christmas::santa_theme_active() && content_w + 46.0 < strip_rect.width() {
+            let size = (strip_rect.height() - 8.0).clamp(20.0, 40.0);
+            let rect = Rect::from_center_size(
+                egui::pos2(strip_rect.max.x - size * 0.5 - 8.0, strip_rect.center().y),
+                Vec2::splat(size),
+            );
+            crate::christmas::paint_snowman(&ui.painter_at(strip_rect), rect);
+        }
+
         ctx.data_mut(|d| {
             d.insert_temp(scroll_id, state);
         });

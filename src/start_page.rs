@@ -1682,10 +1682,27 @@ impl Editor {
             } else {
                 164.0
             };
-            let width = (ui.available_width() - reserve).max(80.0);
+            // Santa Tahun Baru: snowman statue + Happy New Year beside the
+            // welcome title (vector shapes, only while the theme is active).
+            let santa = crate::christmas::santa_theme_active();
+            if santa {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(44.0, 44.0), Sense::hover());
+                crate::christmas::paint_snowman(ui.painter(), rect);
+            }
+            let width = (ui.available_width() - reserve - if santa { 150.0 } else { 0.0 }).max(80.0);
             ui.allocate_ui_with_layout(Vec2::new(width, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.add(egui::Label::new(RichText::new(welcome).size(26.0).strong().color(theme::text())).truncate());
             });
+            if santa {
+                ui.allocate_ui_with_layout(Vec2::new(142.0, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(
+                        RichText::new("Happy New Year")
+                            .size(15.0)
+                            .strong()
+                            .color(Color32::from_rgb(242, 193, 78)),
+                    ).truncate());
+                });
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let btn_h = if touch { 34.0 } else { 24.0 };
                 let refresh_btn = egui::Button::new("Refresh").min_size(Vec2::new(0.0, btn_h));

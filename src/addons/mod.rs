@@ -522,10 +522,37 @@ pub fn init(mut config: DiscoveryConfig) {
                 .map(|e| e.theme.appearance);
             if saved_appearance == Some(Appearance::Light) {
                 rs::clear_saved_ui_theme();
-                s.active_ui_theme_id = DEFAULT_UI_THEME_ID.to_string();
+                s.active_ui_theme_id = rs::DEFAULT_UI_THEME.to_string();
             }
         }
         rs::mark_ui_theme_migrated_v9();
+    }
+    // Syaa Studio 1.0.3 Santa Tahun Baru default: one-time migration.
+    // New installs and users who never picked a theme manually land on
+    // Santa automatically (it is the settings default). A manual pick is
+    // never overridden: a saved non-default theme stays, and a manual
+    // previous-default (Syaa Hub) pick -- saved key removed + chosen
+    // marker -- is persisted explicitly so the new default cannot
+    // silently replace it. Runs once; later manual picks set the marker
+    // via set_addon_ui_theme and are never forced back.
+    if !rs::ui_theme_migrated_santa() {
+        if !rs::ui_theme_env_override() {
+            match rs::saved_ui_theme_id().as_deref() {
+                None if rs::ui_theme_chosen() => {
+                    rs::persist_ui_theme_id(rs::PREVIOUS_DEFAULT_UI_THEME);
+                    s.active_ui_theme_id = rs::PREVIOUS_DEFAULT_UI_THEME.to_string();
+                }
+                None => {
+                    s.active_ui_theme_id = rs::DEFAULT_UI_THEME.to_string();
+                }
+                Some(id) if id == rs::PREVIOUS_DEFAULT_UI_THEME && !rs::ui_theme_chosen() => {
+                    rs::clear_saved_ui_theme();
+                    s.active_ui_theme_id = rs::DEFAULT_UI_THEME.to_string();
+                }
+                Some(_) => {}
+            }
+        }
+        rs::mark_ui_theme_migrated_santa();
     }
     s.active_script_theme_id = rs::addon_script_theme();
     s.active_icon_pack_id = rs::addon_icon_pack();

@@ -92,9 +92,13 @@ pub enum OptKind {
     KeymapPreset,
 }
 
-/// Default UI theme addon id. Syaa Studio fork: the Syaa Hub theme
-/// (`syaahub.syaa-hub`, see crates/rustudio-addons/builtins/syaa-syaa-hub).
-pub const DEFAULT_UI_THEME: &str = "syaahub.syaa-hub";
+/// Default UI theme addon id. Syaa Studio 1.0.3: Santa Tahun Baru is the
+/// automatic default for new installs and for users who never picked a
+/// theme manually (one-time migration in `addons::init`).
+pub const DEFAULT_UI_THEME: &str = "syaahub.santa-tahun-baru";
+/// Previous default, kept so the Santa migration can tell a manual
+/// Syaa Hub pick (saved key removed, chosen marker set) from no pick.
+pub const PREVIOUS_DEFAULT_UI_THEME: &str = "syaahub.syaa-hub";
 /// Default script theme id (`studio-settings` = use Studio Settings colors).
 pub const DEFAULT_SCRIPT_THEME: &str = "studio-settings";
 /// Default icon pack id (`default` = bundled Tabler icons).
@@ -2064,6 +2068,7 @@ pub fn bool_default(key: &str) -> bool {
             // treated `true` as the default and never stored them.
             | "ui_theme_chosen"
             | "ui_theme_migrated_v9"
+            | "ui_theme_migrated_santa"
             | "explorer_increment_names"
             | "keep_mouse_in_app"
             | "virtual_mouse"
@@ -2500,17 +2505,17 @@ pub fn resolve_addon_choice(env: Option<&str>, saved: Option<&Value>, default: &
     default.to_string()
 }
 
-/// Active UI theme addon id (`RUSTUDIO_UI_THEME` > saved `addon_ui_theme` > `"syaahub.syaa-hub"`).
+/// Active UI theme addon id (`RUSTUDIO_UI_THEME` > saved `addon_ui_theme` > Santa Tahun Baru).
 pub fn resolve_ui_theme(env: Option<&str>, saved: Option<&Value>) -> String {
     resolve_addon_choice(env, saved, DEFAULT_UI_THEME)
 }
 
-/// Active UI theme addon id (`RUSTUDIO_UI_THEME`, then saved, then `"syaahub.syaa-hub"`).
+/// Active UI theme addon id (`RUSTUDIO_UI_THEME`, then saved, then Santa Tahun Baru).
 pub fn addon_ui_theme() -> String {
     resolve_ui_theme(env("RUSTUDIO_UI_THEME").as_deref(), saved("addon_ui_theme").as_ref())
 }
 
-/// Persists the chosen UI theme id (removing the key when reset to `"syaahub.syaa-hub"`).
+/// Persists the chosen UI theme id (removing the key when reset to the Santa default).
 /// Every explicit pick also marks the theme as user-chosen, so the one-time
 /// legacy migration in `addons::init` never overrides a manual choice again.
 pub fn set_addon_ui_theme(id: &str) {
@@ -2521,6 +2526,7 @@ pub fn set_addon_ui_theme(id: &str) {
     );
     set_bool("ui_theme_chosen", true);
     set_bool("ui_theme_migrated_v9", true);
+    set_bool("ui_theme_migrated_santa", true);
 }
 
 /// v9 migration marker: the v7 marker could be set by an accidental
@@ -2545,10 +2551,40 @@ pub fn mark_ui_theme_chosen() {
     set_bool("ui_theme_chosen", true);
 }
 
-/// Clears a saved UI theme back to the Syaa Hub dark default without
+/// Clears a saved UI theme back to the Santa Tahun Baru default without
 /// marking it chosen (legacy migration only).
 pub fn clear_saved_ui_theme() {
     set("addon_ui_theme", None);
+}
+
+/// Raw saved UI theme id, if any (no env/default resolution).
+pub fn saved_ui_theme_id() -> Option<String> {
+    saved("addon_ui_theme")
+        .as_ref()
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// Whether `RUSTUDIO_UI_THEME` forces a theme (migration must not fight it).
+pub fn ui_theme_env_override() -> bool {
+    env("RUSTUDIO_UI_THEME").is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Persists a UI theme id without touching the chosen/migration markers
+/// (Santa migration preserving a manual previous-default pick).
+pub fn persist_ui_theme_id(id: &str) {
+    set("addon_ui_theme", Some(Value::String(id.trim().to_string())));
+}
+
+/// One-time Santa Tahun Baru default migration marker.
+pub fn ui_theme_migrated_santa() -> bool {
+    resolve_bool_off_default(None, saved("ui_theme_migrated_santa").as_ref())
+}
+
+pub fn mark_ui_theme_migrated_santa() {
+    set_bool("ui_theme_migrated_santa", true);
 }
 
 /// Active script syntax theme id (`RUSTUDIO_SCRIPT_THEME` > saved `addon_script_theme` > `"studio-settings"`).
@@ -3461,15 +3497,20 @@ mod tests {
         // addons::init ran on every startup and reset light themes.
         assert!(!bool_default("ui_theme_chosen"));
         assert!(!bool_default("ui_theme_migrated_v9"));
+        assert!(!bool_default("ui_theme_migrated_santa"));
+        assert_eq!(DEFAULT_UI_THEME, "syaahub.santa-tahun-baru");
         assert_eq!(saved("ui_theme_chosen"), Some(json!(true)));
         assert_eq!(saved("ui_theme_migrated_v9"), Some(json!(true)));
+        assert_eq!(saved("ui_theme_migrated_santa"), Some(json!(true)));
         assert!(ui_theme_chosen());
         assert!(ui_theme_migrated_v9());
+        assert!(ui_theme_migrated_santa());
         set_addon_ui_theme(DEFAULT_UI_THEME);
         assert_eq!(saved("addon_ui_theme"), None);
         // Markers survive resetting the theme itself.
         assert!(ui_theme_chosen());
         assert!(ui_theme_migrated_v9());
+        assert!(ui_theme_migrated_santa());
 
         // Script theme, icon pack, font pack, keymap and per-addon toggles.
         assert_eq!(addon_script_theme(), DEFAULT_SCRIPT_THEME);

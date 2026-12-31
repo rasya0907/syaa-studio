@@ -191,6 +191,162 @@ pub fn paint_santa_snow(ctx: &egui::Context, playing: bool) {
     ctx.request_repaint_after(Duration::from_millis(33));
 }
 
+
+/// Whether the Santa Tahun Baru theme is the active UI theme.
+pub fn santa_theme_active() -> bool {
+    crate::addons::active_ui_theme_id() == rustudio_addons::SANTA_TAHUN_BARU_THEME_ID
+}
+
+/// Vector snowflake (six spokes with small branches), drawn with egui
+/// painter lines -- no emoji, no image asset.
+pub fn paint_snowflake(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
+    let width = (radius * 0.16).clamp(1.0, 2.4);
+    for i in 0..6 {
+        let a = std::f32::consts::TAU * i as f32 / 6.0;
+        let dir = egui::vec2(a.cos(), a.sin());
+        let tip = center + dir * radius;
+        painter.line_segment([center, tip], egui::Stroke::new(width, color));
+        for side in [-1.0_f32, 1.0] {
+            let ba = a + side * 0.7;
+            let base = center + dir * radius * 0.62;
+            let end = base + egui::vec2(ba.cos(), ba.sin()) * radius * 0.34;
+            painter.line_segment([base, end], egui::Stroke::new(width * 0.8, color));
+        }
+    }
+    painter.circle_filled(center, width * 0.9, color);
+}
+
+/// Vector snowman statue (patung salju): two snow balls, Santa hat, red
+/// scarf, carrot nose, stick arms, gold buttons, plus a snowflake accent.
+/// Pure egui shapes so it stays crisp at welcome and ribbon sizes.
+pub fn paint_snowman(painter: &egui::Painter, rect: Rect) {
+    let w = rect.width();
+    let h = rect.height();
+    let cx = rect.center().x;
+    let ground_y = rect.bottom() - h * 0.04;
+    let body_r = w * 0.30;
+    let head_r = w * 0.21;
+    let body_c = Pos2::new(cx, ground_y - body_r * 0.92);
+    let head_c = Pos2::new(cx, body_c.y - body_r * 0.82 - head_r * 0.72);
+    let snow = Color32::from_rgb(248, 251, 255);
+    let shade = Color32::from_rgb(190, 214, 240);
+    let ink = Color32::from_rgb(38, 48, 66);
+    let red = Color32::from_rgb(215, 38, 61);
+    let gold = Color32::from_rgb(242, 193, 78);
+    let twig = Color32::from_rgb(110, 71, 54);
+
+    // Ground snow mound.
+    painter.circle_filled(
+        Pos2::new(cx, ground_y + h * 0.10),
+        w * 0.46,
+        Color32::from_rgba_unmultiplied(220, 236, 252, 90),
+    );
+    // Stick arms behind the body.
+    let arm_w = (w * 0.045).clamp(1.2, 3.0);
+    for side in [-1.0_f32, 1.0] {
+        let shoulder = Pos2::new(cx + side * body_r * 0.78, body_c.y - body_r * 0.35);
+        let hand = Pos2::new(cx + side * w * 0.48, body_c.y - body_r * 1.05);
+        painter.line_segment([shoulder, hand], egui::Stroke::new(arm_w, twig));
+        let finger = Pos2::new(hand.x + side * w * 0.05, hand.y - h * 0.07);
+        painter.line_segment([hand, finger], egui::Stroke::new(arm_w * 0.8, twig));
+    }
+    // Body + head with soft icy outline.
+    painter.circle(body_c, body_r, snow, egui::Stroke::new(1.2, shade));
+    painter.circle(head_c, head_r, snow, egui::Stroke::new(1.2, shade));
+    // Gold buttons.
+    for i in 0..2 {
+        painter.circle_filled(
+            Pos2::new(cx, body_c.y - body_r * 0.28 + i as f32 * body_r * 0.55),
+            (w * 0.035).clamp(1.2, 2.6),
+            gold,
+        );
+    }
+    // Red scarf: band under the head + hanging tail.
+    let scarf_y = head_c.y + head_r * 0.82;
+    painter.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(cx - head_r * 1.02, scarf_y - head_r * 0.22),
+            Pos2::new(cx + head_r * 1.02, scarf_y + head_r * 0.30),
+        ),
+        head_r * 0.28,
+        red,
+    );
+    painter.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(cx + head_r * 0.38, scarf_y + head_r * 0.18),
+            Pos2::new(cx + head_r * 0.86, scarf_y + head_r * 1.25),
+        ),
+        head_r * 0.20,
+        red.gamma_multiply(0.88),
+    );
+    // Face: eyes, carrot nose, smile dots, rosy cheeks.
+    let eye_r = (w * 0.028).clamp(1.0, 2.2);
+    for side in [-1.0_f32, 1.0] {
+        painter.circle_filled(
+            Pos2::new(cx + side * head_r * 0.38, head_c.y - head_r * 0.18),
+            eye_r,
+            ink,
+        );
+        painter.circle_filled(
+            Pos2::new(cx + side * head_r * 0.66, head_c.y + head_r * 0.28),
+            head_r * 0.20,
+            Color32::from_rgba_unmultiplied(244, 140, 150, 110),
+        );
+    }
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(cx, head_c.y + head_r * 0.02),
+            Pos2::new(cx + head_r * 0.95, head_c.y + head_r * 0.22),
+            Pos2::new(cx, head_c.y + head_r * 0.34),
+        ],
+        Color32::from_rgb(240, 130, 40),
+        egui::Stroke::NONE,
+    ));
+    for i in -2..=2 {
+        let a = std::f32::consts::FRAC_PI_2 + i as f32 * 0.42;
+        painter.circle_filled(
+            Pos2::new(
+                cx + a.cos() * head_r * 0.52,
+                head_c.y + head_r * 0.18 + a.sin() * head_r * 0.40,
+            ),
+            eye_r * 0.7,
+            ink,
+        );
+    }
+    // Santa hat: red cap leaning right, white brim, pom-pom.
+    let brim_y = head_c.y - head_r * 0.72;
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(cx - head_r * 0.92, brim_y),
+            Pos2::new(cx + head_r * 0.55, brim_y - head_r * 1.05),
+            Pos2::new(cx + head_r * 1.25, brim_y - head_r * 0.55),
+            Pos2::new(cx + head_r * 0.92, brim_y),
+        ],
+        red,
+        egui::Stroke::NONE,
+    ));
+    painter.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(cx - head_r * 1.05, brim_y - head_r * 0.20),
+            Pos2::new(cx + head_r * 1.05, brim_y + head_r * 0.24),
+        ),
+        head_r * 0.22,
+        snow,
+    );
+    painter.circle_filled(
+        Pos2::new(cx + head_r * 1.28, brim_y - head_r * 0.48),
+        head_r * 0.30,
+        snow,
+    );
+    // Snowflake accent top-left.
+    paint_snowflake(
+        painter,
+        Pos2::new(rect.left() + w * 0.16, rect.top() + h * 0.16),
+        w * 0.11,
+        Color32::from_rgba_unmultiplied(190, 224, 252, 220),
+    );
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 const CHRISTMAS_AUDIO_OGG: &[u8] = include_bytes!("../assets/audio/christmas-hohoho.ogg");
 
