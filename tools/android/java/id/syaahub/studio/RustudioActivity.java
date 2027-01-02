@@ -2274,10 +2274,73 @@ public class RustudioActivity extends NativeActivity {
         return base;
     }
 
+    // Saving the same place again must overwrite the file the person already
+    // chose, not create "place (1).rbxl", "place (2).rbxl", ... every time.
+    // ACTION_CREATE_DOCUMENT always makes a new document, so the chosen URI is
+    // remembered (persistable permission) per file name and reused directly.
+    private android.content.SharedPreferences saveTargets() {
+        return getSharedPreferences("syaa_save_targets", Context.MODE_PRIVATE);
+    }
+
+    private Uri rememberedSaveUri(String defaultName) {
+        try {
+            String stored = saveTargets().getString(defaultName, null);
+            if (stored == null) {
+                return null;
+            }
+            Uri uri = Uri.parse(stored);
+            for (android.content.UriPermission perm : getContentResolver().getPersistedUriPermissions()) {
+                if (perm.getUri().equals(uri) && perm.isWritePermission()) {
+                    return uri;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "rememberedSaveUri failed", e);
+        }
+        return null;
+    }
+
+    private void rememberSaveUri(String defaultName, Uri uri) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            saveTargets().edit().putString(defaultName, uri.toString()).apply();
+        } catch (Exception e) {
+            Log.w(TAG, "rememberSaveUri failed", e);
+        }
+    }
+
     private String fallbackExportPath(String defaultName) {
         String safeName = (defaultName != null && !defaultName.isEmpty()) ? defaultName : "place.rbxl";
         safeName = safeName.replace('/', '_').replace('\\', '_');
         return new File(exportsBase(), safeName).getAbsolutePath();
+    }
+
+    private String beginStagedExport(final Uri saveUri, String chosenName) {
+        final File stageDir = new File(exportsBase(), "saf_" + System.currentTimeMillis());
+        if (!stageDir.exists()) {
+            stageDir.mkdirs();
+        }
+        final File staged = new File(stageDir, chosenName);
+        final String expectedStem = chosenName.indexOf('.') > 0
+            ? chosenName.substring(0, chosenName.lastIndexOf('.'))
+            : chosenName;
+        Thread flusher = new Thread(() -> {
+            int outcome = EXPORT_FAILED;
+            String detail = null;
+            try {
+                outcome = flushStagedExportToUri(stageDir, staged, expectedStem, saveUri)
+                    ? EXPORT_WRITTEN
+                    : EXPORT_NOTHING_STAGED;
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to flush staged export to SAF URI " + saveUri, t);
+                detail = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            }
+            reportExportOutcome(stageDir.getName(), outcome, detail);
+        }, "saf-export-flush");
+        flusher.setDaemon(true);
+        flusher.start();
+        return staged.getAbsolutePath();
     }
 
     public String runFileDialog(int mode, String title, String defaultName, String extensionsCsv) {
@@ -2296,6 +2359,12 @@ public class RustudioActivity extends NativeActivity {
         runOnUiThread(() -> {
             try {
                 if (mode == 3) {
+                    Uri remembered = rememberedSaveUri(pendingSaveDefaultName);
+                    if (remembered != null) {
+                        // Overwrite the same file instead of piling up copies.
+                        finishFileDialog(beginStagedExport(remembered, pendingSaveDefaultName));
+                        return;
+                    }
                     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("application/octet-stream");
@@ -2373,30 +2442,8 @@ public class RustudioActivity extends NativeActivity {
                     chosenName = chosenName + defExt;
                 }
             }
-            final File stageDir = new File(exportsBase(), "saf_" + System.currentTimeMillis());
-            if (!stageDir.exists()) {
-                stageDir.mkdirs();
-            }
-            final File staged = new File(stageDir, chosenName);
-            final String expectedStem = chosenName.indexOf('.') > 0
-                ? chosenName.substring(0, chosenName.lastIndexOf('.'))
-                : chosenName;
-            Thread flusher = new Thread(() -> {
-                int outcome = EXPORT_FAILED;
-                String detail = null;
-                try {
-                    outcome = flushStagedExportToUri(stageDir, staged, expectedStem, saveUri)
-                        ? EXPORT_WRITTEN
-                        : EXPORT_NOTHING_STAGED;
-                } catch (Throwable t) {
-                    Log.e(TAG, "Failed to flush staged export to SAF URI " + saveUri, t);
-                    detail = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-                }
-                reportExportOutcome(stageDir.getName(), outcome, detail);
-            }, "saf-export-flush");
-            flusher.setDaemon(true);
-            flusher.start();
-            finishFileDialog(staged.getAbsolutePath());
+            rememberSaveUri(defName, saveUri);
+            finishFileDialog(beginStagedExport(saveUri, chosenName));
             return;
         }
         if (requestCode == REQ_FOLDER_DIALOG) {

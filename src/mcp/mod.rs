@@ -81,6 +81,11 @@ const OUTPUT_KEEP: usize = 20_000;
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 const MAX_AUTH_REQUESTS: usize = 32;
+/// OAuth popup lifetime, aligned with the relay pending-auth TTL (5 min).
+/// Expiry must NOT send a denied decision: a stale queued popup timing out
+/// used to deny the live request even when the person clicked Approve.
+#[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+pub(crate) const AUTH_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Cuts `s` to at most `max` bytes on a character boundary and marks the cut.
 /// `String::truncate` panics when the index falls inside a multi-byte character
@@ -1029,13 +1034,10 @@ impl crate::app::Editor {
                 .mcp
                 .auth_requests
                 .front()
-                .is_some_and(|a| a.asked.elapsed() > CONFIRM_TIMEOUT)
+                .is_some_and(|a| a.asked.elapsed() > AUTH_TIMEOUT)
             {
-                if let Some(a) = self.mcp.auth_requests.pop_front() {
-                    if let Some(w) = &self.mcp.web {
-                        w.send_auth_decision(&a.auth_id, false);
-                    }
-                }
+                // Drop silently; the relay expires the pending auth itself.
+                self.mcp.auth_requests.pop_front();
             }
         }
         let mut any_transport = false;

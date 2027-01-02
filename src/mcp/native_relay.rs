@@ -69,6 +69,10 @@ struct SharedState {
     mcp_url: Option<String>,
     incoming_jobs: VecDeque<Job>,
     auth_requests: VecDeque<PendingAuth>,
+    /// Decisions tapped in the UI, resent until the relay acks them. A
+    /// decision sent into a half-open/reconnecting socket used to vanish,
+    /// so Approve looked accepted in the app but never connected.
+    pending_decisions: VecDeque<(String, bool)>,
     clients: Vec<ClientInfo>,
     oauth_clients: Vec<OAuthClient>,
     info: J,
@@ -363,6 +367,7 @@ fn relay_worker(
         let mut ping_deadline: Option<Instant> = None;
         let mut reconnect_now = false;
         let mut disconnect_reason = String::new();
+        let mut last_decision_flush = Instant::now() - Duration::from_secs(10);
 
         'connected: loop {
             // Drain all outbound commands from the UI thread.
@@ -426,6 +431,25 @@ fn relay_worker(
                     Err(mpsc::TryRecvError::Disconnected) => {
                         let _ = ws.close(None);
                         return;
+                    }
+                }
+            }
+
+            if registered && last_decision_flush.elapsed() >= Duration::from_secs(3) {
+                last_decision_flush = Instant::now();
+                let decisions: Vec<(String, bool)> = {
+                    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    st.pending_decisions.iter().cloned().collect()
+                };
+                for (auth_id, approved) in decisions {
+                    let payload = json!({
+                        "type": "auth_decision",
+                        "auth_id": auth_id,
+                        "approved": approved,
+                    }).to_string();
+                    if let Err(e) = ws.send(Message::Text(payload.into())) {
+                        disconnect_reason = format!("auth decision resend failed: {e}");
+                        break 'connected;
                     }
                 }
             }
@@ -697,6 +721,12 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                 Some(out)
             }
         }
+        "auth_decision_ack" => {
+            let auth_id = msg.get("auth_id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+            st.pending_decisions.retain(|(id, _)| id != auth_id);
+            None
+        }
         "error" => {
             let message = msg
                 .get("message")
@@ -783,6 +813,7 @@ impl WebTransport {
             mcp_url: Some(fallback_mcp_url(&session_id)),
             incoming_jobs: VecDeque::new(),
             auth_requests: VecDeque::new(),
+            pending_decisions: VecDeque::new(),
             clients: Vec::new(),
             oauth_clients: Vec::new(),
             info,
@@ -886,6 +917,11 @@ impl WebTransport {
     }
 
     pub fn send_auth_decision(&self, auth_id: &str, approved: bool) {
+        {
+            let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            st.pending_decisions.retain(|(id, _)| id != auth_id);
+            st.pending_decisions.push_back((auth_id.to_string(), approved));
+        }
         self.send_json(&json!({
             "type": "auth_decision",
             "auth_id": auth_id,

@@ -172,7 +172,7 @@ fn save_error_advice(error: String) -> String {
     if ["could not reach roblox", "roblox did not confirm it", "timeout", "timed out", "dns", "lookup address", "address lookup", "name resolution", "failed to lookup"]
         .iter().any(|needle| lower.contains(needle))
     {
-        format!("{error}\nUse File > Save to File As… to keep a local copy now. Check your connection and the latest Roblox version before retrying.")
+        format!("{error}\nNothing was published. Your work is still open here and Auto-Recovery keeps a copy, so you do not need to save a file every time this fails. Check your connection, then retry Publish. One local copy (File > Save to File As…) is enough if you want one.")
     } else {
         error
     }
@@ -6252,16 +6252,17 @@ impl Editor {
             ui.set_max_width(460.0);
             ui.label(RichText::new("Not saved to Roblox").strong());
             ui.label(&e);
+            ui.label("Your work is still open here and Auto-Recovery keeps a copy. Fix the problem above and retry Publish; saving a file again and again only fills your storage.");
             ui.horizontal(|ui| {
+                if ui.button("OK, retry later").clicked() {
+                    close = true;
+                }
                 if e == rustudio_core::local_assets::LOCAL_SAVE_WARNING && ui.button("Open Local Assets").clicked() {
                     self.open_local_assets();
                     close = true;
                 }
-                if ui.button("Save to File As…").clicked() {
+                if ui.button("Save one local copy…").clicked() {
                     save_as = true;
-                }
-                if ui.button("OK").clicked() {
-                    close = true;
                 }
             });
         });

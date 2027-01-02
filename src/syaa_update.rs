@@ -26,7 +26,7 @@ const OWN_VERSION: &str = match option_env!("SYAA_APP_VERSION") {
 
 /// Patch terpasang di build ini. Server menaikkan `patch` untuk update
 /// kecil walau versi sama; popup muncul bila patch server lebih tinggi.
-const OWN_PATCH: u64 = 1;
+const OWN_PATCH: u64 = 2;
 
 #[derive(Clone)]
 struct Offer {

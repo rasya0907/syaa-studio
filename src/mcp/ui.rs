@@ -1023,7 +1023,7 @@ impl Editor {
                 ui.add_space(8.0);
                 setting_row(ui, narrow, "Kode MCP", |ui| {
                     let show_key = egui::Id::new("mcp_show_code");
-                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
+                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(true);
                     if code.is_empty() {
                         // Older install / auto-reclaim: the relay only keeps
                         // a hash, so this device genuinely does not know the
@@ -1057,6 +1057,24 @@ impl Editor {
                             ui.label(RichText::new(if id_lang() { "Kode MCP minimal 8 karakter." } else { "Kode MCP needs at least 8 characters." }).size(11.5).color(brand_dim()));
                         }
                         ui.ctx().data_mut(|d| d.insert_temp(input_id, typed));
+                        ui.add_space(6.0);
+                        let confirm_key = egui::Id::new("mcp_new_visible_code_confirm");
+                        let confirming = ui.ctx().data(|d| d.get_temp::<bool>(confirm_key)).unwrap_or(false);
+                        if secondary_small_btn(ui, if confirming {
+                            if id_lang() { "Yakin? Kode + token lama mati" } else { "Sure? Old code + token die" }
+                        } else if id_lang() { "Buat Kode Baru yang Bisa Dilihat" } else { "Create a New Visible Code" }, touch_sized).clicked() {
+                            if confirming {
+                                ui.ctx().data_mut(|d| d.insert_temp(confirm_key, false));
+                                self.mcp.account_change_code(None, random_mcp_code());
+                            } else {
+                                ui.ctx().data_mut(|d| d.insert_temp(confirm_key, true));
+                            }
+                        }
+                        ui.label(RichText::new(if id_lang() {
+                            "Lupa kode lama? Tombol ini bikin kode baru acak yang langsung tampil + bisa disalin di panel ini. Token ikut berganti, AI lama perlu connect ulang pakai kode + token baru."
+                        } else {
+                            "Forgot the old code? This makes a new random code shown and copyable right here. The token rotates too; old AIs reconnect with the new code + token."
+                        }).size(11.5).color(brand_dim()));
                     } else {
                         let display = if shown { code.clone() } else { "••••••••".to_string() };
                         mono_pill_box(ui, &display);
@@ -1082,7 +1100,7 @@ impl Editor {
                 ui.add_space(8.0);
                 setting_row(ui, narrow, "Token", |ui| {
                     let show_key = egui::Id::new("mcp_show_account_token");
-                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(false);
+                    let shown = ui.ctx().data(|d| d.get_temp::<bool>(show_key)).unwrap_or(true);
                     let display = if shown {
                         token.clone()
                     } else {
@@ -1442,7 +1460,7 @@ impl Editor {
         });
         ui.add_space(8.0);
         setting_row(ui, narrow, if id_lang() { "Token Bearer" } else { "Bearer Token" }, |ui| {
-            let shown = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("mcp_show_token"))).unwrap_or(false);
+            let shown = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("mcp_show_token"))).unwrap_or(true);
             let t = self.mcp.settings.token.clone();
             let display = if shown {
                 t.clone()
@@ -1945,7 +1963,7 @@ impl Editor {
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     fn mcp_auth_ui(&mut self, ctx: &egui::Context) {
         let Some(req) = self.mcp.auth_requests.front().cloned() else { return };
-        let left = 120.0 - req.asked.elapsed().as_secs_f32();
+        let left = super::AUTH_TIMEOUT.as_secs_f32() - req.asked.elapsed().as_secs_f32();
         let mut decision = None;
         let max_w = (ctx.content_rect().width() - 24.0).clamp(260.0, 440.0);
         egui::Window::new("Authorize MCP Client")
@@ -1990,9 +2008,11 @@ impl Editor {
                 });
             });
         if let Some(approved) = decision {
-            if let Some(done) = self.mcp.auth_requests.pop_front() {
-                if let Some(w) = &self.mcp.web {
-                    w.send_auth_decision(&done.auth_id, approved);
+            if self.mcp.auth_requests.front().is_some_and(|f| f.auth_id == req.auth_id) {
+                if let Some(done) = self.mcp.auth_requests.pop_front() {
+                    if let Some(w) = &self.mcp.web {
+                        w.send_auth_decision(&done.auth_id, approved);
+                    }
                 }
             }
         }
