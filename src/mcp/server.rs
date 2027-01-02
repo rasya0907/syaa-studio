@@ -298,7 +298,7 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
         return respond(out, "403 Forbidden", &[], b"Origin not allowed");
     }
     let (token, require) = {
-        let s = shared.lock().unwrap();
+        let s = shared.lock().unwrap_or_else(|e| e.into_inner());
         (s.token.clone(), s.require_token)
     };
     if require && !token_ok(req.header("authorization"), &token) {
@@ -317,7 +317,7 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
         "GET" => respond(out, "405 Method Not Allowed", &[("Allow", "POST, DELETE".into())], b""),
         "DELETE" => {
             if let Some(id) = session {
-                shared.lock().unwrap().clients.remove(&id);
+                shared.lock().unwrap_or_else(|e| e.into_inner()).clients.remove(&id);
             }
             respond(out, "200 OK", &[], b"")
         }
@@ -332,19 +332,19 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
             let client = session
                 .as_ref()
                 .and_then(|id| {
-                    let mut s = shared.lock().unwrap();
+                    let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                     let c = s.clients.get_mut(id)?;
                     c.last_seen = Instant::now();
                     Some(c.name.clone())
                 })
                 .unwrap_or_else(|| "client".into());
-            let info = shared.lock().unwrap().info.clone();
+            let info = shared.lock().unwrap_or_else(|e| e.into_inner()).info.clone();
             let mut call = |tool: &str, args: J| call_editor(tx, shared, tool, args, &client);
             let reply = handle_message(&msg, &info, &mut call);
             let mut headers = vec![("Content-Type", "application/json".to_string())];
             if let Some(name) = reply.initialized {
                 let id = super::settings::new_token();
-                shared.lock().unwrap().clients.insert(id.clone(), ClientInfo { name, last_seen: Instant::now() });
+                shared.lock().unwrap_or_else(|e| e.into_inner()).clients.insert(id.clone(), ClientInfo { name, last_seen: Instant::now() });
                 headers.push(("Mcp-Session-Id", id));
             }
             match reply.response {
@@ -362,7 +362,7 @@ fn call_editor(tx: &Sender<Job>, shared: &Arc<Mutex<Shared>>, tool: &str, args: 
     if tx.send(Job { tool: tool.to_string(), args, client: client.to_string(), reply: ReplySink::Channel(reply) }).is_err() {
         return ToolResult::error("Syaa Studio's MCP server stopped");
     }
-    if let Some(ctx) = shared.lock().unwrap().ctx.clone() {
+    if let Some(ctx) = shared.lock().unwrap_or_else(|e| e.into_inner()).ctx.clone() {
         crate::native_loop::wake(&ctx);
     }
     rx.recv_timeout(CALL_TIMEOUT).unwrap_or_else(|_| ToolResult::error("Syaa Studio didn't answer the call (the window closed, or its frame loop is stuck)"))
@@ -539,7 +539,7 @@ mod tests {
         let (head, body) = post(Some("t0k"), r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test"}}}"#);
         assert!(head.starts_with("HTTP/1.1 200") && head.contains("Mcp-Session-Id"), "{head}");
         assert!(body.contains("rustudio"));
-        assert_eq!(shared.lock().unwrap().connected().len(), 1);
+        assert_eq!(shared.lock().unwrap_or_else(|e| e.into_inner()).connected().len(), 1);
         let (_, body) = post(Some("t0k"), r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"session_info"}}"#);
         assert!(body.contains("ran session_info"), "{body}");
         let (head, _) = post(Some("t0k"), r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);

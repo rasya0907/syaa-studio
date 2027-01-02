@@ -2128,10 +2128,20 @@ pub fn scan_and_clean_dir(root: &Path, current_active_id: Option<&str>) -> Vec<R
                     .and_then(|m| m.modified())
                     .is_ok_and(|written| rustudio_core::platform::session_alive(meta.pid, written));
 
-            // Prune expired dismissed entries whose owner is dead.
+            // Prune dismissed entries whose owner is dead once they expire,
+            // or right away when the original file is gone: the user already
+            // said no to this snapshot, and with no original left it would
+            // otherwise keep resurfacing for the whole retention window.
+            // Non-dismissed entries are never pruned this way; the snapshot
+            // may be the only copy of unsaved work.
+            let original_gone = meta
+                .original_path
+                .as_deref()
+                .is_some_and(|p| !p.exists());
             if meta.dismissed
                 && !owner_alive
-                && now.saturating_sub(meta.saved_at_unix) > DISMISSED_RETENTION_SECS
+                && (original_gone
+                    || now.saturating_sub(meta.saved_at_unix) > DISMISSED_RETENTION_SECS)
             {
                 let _ = std::fs::remove_file(&dp);
                 let _ = std::fs::remove_file(&mp);
@@ -2510,6 +2520,45 @@ mod tests {
         let all = scan_and_clean_dir(&dir, None);
         assert_eq!(all.len(), 1);
         assert!(all[0].dismissed);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dismissed_entry_with_deleted_original_is_cleaned_on_scan() {
+        let dir = temp_dir("dismissed-gone");
+        let doc = sample_doc_with_part("GonePart");
+        let (dom, roots) = doc.save_snapshot();
+        let meta = RecoveryMeta {
+            version: META_VERSION,
+            id: "dead-dismissed-gone".into(),
+            pid: 999_999_991,
+            file_name: "Gone_AutoRecovery.rbxm".into(),
+            title: "Gone.rbxm".into(),
+            kind: "model".into(),
+            original_path: Some(dir.join("already-deleted.rbxm")),
+            cloud: None,
+            project_file: None,
+            saved_at_unix: now_unix_secs(),
+            revision: doc.revision,
+            instance_count: dom.descendants().count(),
+            byte_size: 0,
+            dismissed: false,
+        };
+        let dp = dir.join(&meta.file_name);
+        let mp = meta_path(&dir, &meta.id);
+        write_autosave_snapshot(&dom, &roots, meta, &dp, &mp).unwrap();
+
+        // Not dismissed yet: still offered, it may be the only copy left.
+        let st = AutoSaveState::with_dir(dir.clone(), true);
+        assert_eq!(st.pending_recoveries.len(), 1);
+        mark_entry_dismissed(&dir, &st.pending_recoveries[0]);
+
+        // Dismissed + original deleted: cleaned now, not after retention.
+        let all = scan_and_clean_dir(&dir, None);
+        assert!(all.is_empty());
+        assert!(!dp.exists());
+        assert!(!mp.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1787,6 +1787,26 @@ impl Editor {
                 });
             }
         }
+        // VFX burst preview (Edit mode, no Play needed): Emit / Clear /
+        // FastForward the selected ParticleEmitter in the viewport.
+        if matches!(class.as_str(), "ParticleEmitter" | "ParticleEmitter2D") {
+            ui.horizontal(|ui| {
+                ui.label("VFX Preview");
+                if ui.button("Emit 25").clicked() {
+                    rustudio_render::effects::emit(self.game.doc.id, first, 25);
+                }
+                if ui.button("Emit 100").clicked() {
+                    rustudio_render::effects::emit(self.game.doc.id, first, 100);
+                }
+                if ui.button("Clear").clicked() {
+                    rustudio_render::effects::clear(self.game.doc.id, first);
+                }
+                if ui.button("FastForward").clicked() {
+                    rustudio_render::effects::fast_forward(self.game.doc.id, first, 30);
+                }
+            });
+            ui.add_space(2.0);
+        }
         let filter = self.props.filter.trim().to_lowercase();
         let mut edits: Vec<Edit> = Vec::new();
         egui::ScrollArea::vertical()

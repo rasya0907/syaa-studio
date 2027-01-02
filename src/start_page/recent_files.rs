@@ -105,6 +105,20 @@ impl Editor {
         ui.set_opacity(opacity);
         let resp = resp.on_hover_text(file.display().to_string());
         let mut open = item.exists && resp.clicked();
+        // Direct remove button: on touch the context menu is a hidden
+        // long-press, so a stale card looked impossible to get rid of.
+        let x_rect = egui::Rect::from_min_size(
+            resp.rect.right_top() + egui::vec2(-34.0, 6.0),
+            egui::vec2(28.0, 28.0),
+        );
+        if ui
+            .put(x_rect, egui::Button::new("×").corner_radius(14.0))
+            .on_hover_text("Remove from Recent")
+            .clicked()
+        {
+            open = false;
+            todo.push(Do::ForgetFile(file.to_owned()));
+        }
         resp.context_menu(|ui| {
             if ui.add_enabled(item.exists, egui::Button::new("Open")).clicked() {
                 open = true;
@@ -145,7 +159,8 @@ impl Editor {
         self.ui
             .recent
             .iter()
-            .filter(|p| self.matches(&p.display().to_string()))
+            // Deleted while the app was open: hide it now, prune on load.
+            .filter(|p| p.exists() && self.matches(&p.display().to_string()))
             .cloned()
             .collect()
     }

@@ -14,7 +14,14 @@ const STATUS_URL: &str = "https://syaastudio.vercel.app/api/status";
 /// `SYAA_APP_VERSION` (tools/android/build-apk.sh); fallback = rilis kini.
 const OWN_VERSION: &str = match option_env!("SYAA_APP_VERSION") {
     Some(v) => v,
-    None => "1.0.3",
+    // Platform versions are separate ecosystems: Android 1.0.4, iOS 1.1.1.
+    None => {
+        if cfg!(target_os = "ios") {
+            "1.1.1"
+        } else {
+            "1.0.4"
+        }
+    }
 };
 
 /// Patch terpasang di build ini. Server menaikkan `patch` untuk update

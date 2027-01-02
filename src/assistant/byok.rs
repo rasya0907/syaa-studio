@@ -750,7 +750,12 @@ pub fn build_byok_system_prompt(plan_mode: bool) -> String {
          - Prefer `multi_edit` for surgical edits to existing scripts, and `set_properties` / `create_instance` / `run_luau` for 3D scene edits.\n\
          - Use Luau best practices (strict types where helpful, `task.wait`/`task.spawn`, proper client/server separation, `ReplicatedStorage` RemoteEvents/RemoteFunctions).\n\
          - After making visual or gameplay changes, you can verify with `screenshot`, `play`, and `read_output`.\n\
-         - Keep responses clear, concise, and grounded in what you actually observed from tool outputs."
+         - Keep responses clear, concise, and grounded in what you actually observed from tool outputs.\n\
+         - Load the built-in skills `aaa-vfx`, `aaa-animation` and `aaa-sfx` (load_skill) before building effects, animation or sound, and follow them.\n\
+         AAA VFX standard (default, not optional): multi-layer effects as structured editable assets under ReplicatedStorage > VFX (Parts/Emitters/Beams/Trails/Sounds/Animation + ambient layers across the whole arena), never script-only effects confined to the cast area. Layers: core flash (LightEmission 1, Brightness 3-5, Lifetime 0.08-0.18), shockwave mesh/beam ring tweened Exponential Out, VelocityParallel sparks (Squash 2, Drag 4), Grid4x4 flipbook smoke/debris, Trail/Beam, temporary PointLight tweened to 0, camera shake and a thin ColorCorrection/Blur pulse on impact. One-shots use Emit(count); clean up with Debris; visuals run on the client via RemoteEvent.\n\
+         AAA animation standard: author in Clip Editor+ with bee_inspect/bee_open/bee_edit/bee_sample/bee_seek/bee_clip. Four phases (anticipation, active strike, ~0.05s hitstop, follow-through/recovery) with deliberate easing and KeyframeMarkers (SFX_Swing, VFX_Start, HitFrame) syncing VFX/SFX to the frame. Sample planted feet for slide and loop seams.\n\
+         AAA SFX standard: layered transient + body + tail, PlaybackSpeed randomised 0.92-1.08, InverseTapered rolloff on an Attachment, SoundService.SFX SoundGroup with compressor + reverb.\n\
+         Verify like production: playtest, read_output, screenshot and record_view; whole scene (sky, ground, textures, animation, audible SFX) must look AAA, not only the effect. Never claim done from code alone."
     )
 }
 

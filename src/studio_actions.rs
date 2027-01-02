@@ -1753,7 +1753,10 @@ impl Editor {
                     }
                 }
                 M::Sub("Recent", _) => {
-                    let recent = self.ui.recent.clone();
+                    // Deleted files are pruned on load; hide any that went
+                    // missing during this session too.
+                    let recent: Vec<_> =
+                        self.ui.recent.iter().filter(|p| p.exists()).cloned().collect();
                     ui.add_enabled_ui(!recent.is_empty(), |ui| {
                         ui.menu_button(sub_label("Recent"), |ui| {
                             let max_h = (ui.ctx().content_rect().height() - 68.0).max(160.0);

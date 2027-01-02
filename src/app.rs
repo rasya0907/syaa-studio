@@ -1740,6 +1740,23 @@ impl Editor {
     // Treat Files / Open With like a desktop drop. A model belongs in
     // the open place and must not go through the discard-and-replace path.
     #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos", test))]
+    /// A picked model was copied into app storage by the OS bridge; once it
+    /// is decoded and inside the place, the copy is dead weight that made
+    /// deleted `.rbxm` files look like they were still in the app. Places
+    /// are not cleaned: the copy is the document's save target.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn cleanup_transient_import(path: &std::path::Path) {
+        if crate::studio_ui::is_transient_import_path(path) {
+            let _ = std::fs::remove_file(path);
+            // iOS pick_<ms> slot: drop it once empty.
+            if let Some(dir) = path.parent() {
+                if dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with("pick_")) {
+                    let _ = std::fs::remove_dir(dir);
+                }
+            }
+        }
+    }
+
     fn open_mobile_file(&mut self, path: PathBuf) {
         if !self.start.visible && matches!(Document::kind_for(&path), Some((DocKind::Model, _))) {
             if !self.refuse_during_play("insert a model") {
@@ -1849,6 +1866,8 @@ impl Editor {
                 Ok(model_dom) => {
                     let label = path.display().to_string();
                     self.open_model_dom_in_new_place(&label, model_dom);
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    Self::cleanup_transient_import(&path);
                 }
                 Err(e) => {
                     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -2921,6 +2940,8 @@ impl Editor {
                 Ok(dom) => {
                     let label = done.path.display().to_string();
                     self.paste_imported_dom(dom, done.parent, done.drop_target, &label);
+                    #[cfg(any(target_os = "android", target_os = "ios"))]
+                    Self::cleanup_transient_import(&done.path);
                 }
                 Err(e) => {
                     self.error(format!("Failed to insert {}: {e}", done.path.display()));

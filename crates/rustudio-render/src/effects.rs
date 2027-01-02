@@ -863,7 +863,7 @@ fn emitter_cfg(d: &Document, r: Ref) -> EmitterCfg {
         ),
         _ => (1, 1),
     };
-    EmitterCfg {
+    let mut cfg = EmitterCfg {
         host: host_of(d, r),
         enabled: flag(d, r, "Enabled", true),
         rate: num(d, r, "Rate", 20.0).max(0.0),
@@ -905,7 +905,32 @@ fn emitter_cfg(d: &Document, r: Ref) -> EmitterCfg {
         soft: true,
         spawn_box: None,
         local_offset: Vec3::ZERO,
+    };
+    // Particle Detail/Warp/AlphaErosion (API stubs until now): CPU-side
+    // approximation folded into existing curves, no shader change.
+    // AlphaErosion eats alpha over life; Detail adds brightness/texture
+    // presence scaled by DetailScale; Warp adds rotational churn.
+    let erosion = Seq::read(d.prop(r, "AlphaErosion"), 0.0);
+    if erosion.0.iter().any(|k| k.1.abs() > 1e-4) {
+        let base = cfg.transparency.clone();
+        cfg.transparency = Seq((0..=8).map(|i| {
+            let t = i as f32 / 8.0;
+            (t, (base.at(t, 0.0) + erosion.at(t, 0.0)).clamp(0.0, 1.0), 0.0)
+        }).collect());
     }
+    if flag(d, r, "DetailEnabled", false) {
+        let scale = num(d, r, "DetailScale", 1.0).clamp(0.0, 4.0);
+        cfg.look.brightness *= 1.0 + 0.25 * scale;
+        cfg.look.emission = (cfg.look.emission + 0.1 * scale).clamp(0.0, 1.0);
+    }
+    if flag(d, r, "WarpEnabled", false) {
+        cfg.rot_speed.0 -= 60.0;
+        cfg.rot_speed.1 += 60.0;
+        if cfg.squash.0.iter().all(|k| k.1.abs() < 1e-4) {
+            cfg.squash = Seq(vec![(0.0, 0.15, 0.1), (1.0, -0.15, 0.1)]);
+        }
+    }
+    cfg
 }
 
 /// Shared 16-keypoint fade-in/fade-out transparency curve used by legacy
@@ -1183,7 +1208,7 @@ fn smoke_cfg(d: &Document, r: Ref) -> EmitterCfg {
 }
 
 /// Studio's `Explosion` particle emitter: builds FIVE one-shot burst emitters
-/// at `Explosion.Position` (independent of `BlastRadius`):
+/// at `Explosion.Position` (scaled by `BlastRadius`, 4 = reference):
 /// 0. Core fireball (`explosion01_core_main.dds`, burst 100, `ParticleCurveCrazyFS_Soft`, BlendMode 4)
 /// 1. Fast outer fireballs (`explosion01_core_main.dds`, burst 50, `ParticleCurveCrazyFS_Soft`, BlendMode 4)
 /// 2. Shockwave ring (`explosion01_shockwave_main.dds`, burst 3, `ParticleCurveAddFS_Soft`, BlendMode 5)
@@ -1373,7 +1398,20 @@ fn explosion_cfgs(d: &Document, r: Ref) -> ([EmitterCfg; 5], Xform, f32, bool) {
     implosion.zoffset = -0.02;
     implosion.look = Look { influence: 0.0, brightness: 1.0, emission: 1.0, alpha: base.look.alpha };
 
-    ([core, outer, shockwave, smoke, implosion], xf, radius, visible)
+    // Scale visuals with BlastRadius (default 4 = Studio reference size):
+    // bigger blast, bigger/faster fireball, shockwave and smoke.
+    let scale = (radius / 4.0).clamp(0.25, 6.0);
+    let mut layers = [core, outer, shockwave, smoke, implosion];
+    if (scale - 1.0).abs() > 1e-4 {
+        for l in &mut layers {
+            for k in &mut l.size.0 { k.1 *= scale; k.2 *= scale; }
+            if let Some(g) = &mut l.size_growth { *g *= scale; }
+            l.speed.0 *= scale.sqrt();
+            l.speed.1 *= scale.sqrt();
+            if let Some(b) = &mut l.spawn_box { *b *= scale; }
+        }
+    }
+    (layers, xf, radius, visible)
 }
 
 /// Authentic Roblox Studio `ForceField` particle emitters (`ForceFieldStyle::Studio`).
@@ -5691,17 +5729,17 @@ mod texture_tests {
         assert_eq!(l1[2].texture.as_deref(), Some("rbxasset://textures/particles/explosion01_shockwave_main.dds"));
         assert_eq!(l1[3].texture.as_deref(), Some("rbxasset://textures/particles/explosion01_core_main.dds"));
         assert_eq!(l1[4].texture.as_deref(), Some("rbxasset://textures/particles/explosion01_implosion_main.dds"));
-        assert_eq!(l1[0].size_growth, Some(2.0));
-        assert_eq!(l1[1].size_growth, Some(-2.0));
-        assert_eq!(l1[2].size_growth, Some(200.0));
-        assert_eq!(l1[3].size_growth, Some(1.0));
-        assert_eq!(l1[4].size_growth, Some(14.0));
+        assert_eq!(l1[0].size_growth, Some(3.0));
+        assert_eq!(l1[1].size_growth, Some(-3.0));
+        assert_eq!(l1[2].size_growth, Some(300.0));
+        assert_eq!(l1[3].size_growth, Some(1.5));
+        assert_eq!(l1[4].size_growth, Some(21.0));
         assert!((l1[0].time_scale - 1.0).abs() < 1e-6, "renderer clamps TimeScale to [0, 1]");
         assert!((l1[0].look.alpha - 0.75).abs() < 1e-6, "LocalTransparencyModifier scales alpha");
         assert_eq!(l1[3].look.influence, 0.0, "Studio Explosion smoke has LightInfluence = 0");
-        // Explosion visuals do not scale with BlastRadius.
-        assert_eq!(l1[0].size.at(0.0, 0.0), l2[0].size.at(0.0, 0.0));
-        assert_eq!(l1[2].size_growth, l2[2].size_growth);
+        // Explosion visuals scale with BlastRadius (6 -> 1.5x, 80 -> 6x cap).
+        assert!(l2[0].size.at(0.0, 0.0) > l1[0].size.at(0.0, 0.0));
+        assert!(l2[2].size_growth.unwrap() > l1[2].size_growth.unwrap());
 
         // Layer 1 (InitialSize 1.3, SizeGrowth -2.0, Lifetime 1.0) must cull all particles
         // once age > 0.65 s.

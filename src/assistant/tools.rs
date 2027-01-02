@@ -416,6 +416,33 @@ pub fn tool_definitions(plan_mode: bool) -> Vec<ToolDefinition> {
         tools.extend(super::gen_tools::generation_tool_definitions());
     }
 
+    // Clip Editor+ animation + viewport recording, with the exact MCP
+    // schemas (execution already passes through to the MCP engine).
+    // Read-only ones stay in Plan mode; write ones follow plan_mode.
+    for entry in crate::mcp::tools::list() {
+        let Some(name) = entry.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !(name.starts_with("bee_") || name == "record_view") {
+            continue;
+        }
+        if plan_mode && crate::mcp::tools::find(name).is_some_and(|t| t.write) {
+            continue;
+        }
+        tools.push(ToolDefinition {
+            name: name.to_string(),
+            description: entry
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            input_schema: entry
+                .get("inputSchema")
+                .cloned()
+                .unwrap_or_else(|| json!({ "type": "object", "properties": {} })),
+        });
+    }
+
     // Read-only, so Plan mode keeps it too.
     tools.extend(super::skills::tool_definition(&super::skills::enabled()));
 

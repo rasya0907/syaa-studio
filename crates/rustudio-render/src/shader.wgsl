@@ -401,7 +401,17 @@ fn light_falloff(d: f32, r: f32) -> f32 {
     let x = clamp(d, start, r) - start;
     let t = x / max(r - start, 1e-4);
     let window = 2.0 * t * t * t - 3.0 * t * t + 1.0;
-    return window * LIGHT_FALLOFF_K / (LIGHT_FALLOFF_K + x * x);
+    // Realistic near-field: Studio is 2-4x brighter within a few studs
+    // (lightcap-real). Boost decays with distance so range falloff and
+    // Soft voxel lighting stay as fitted.
+    let near = select(1.0 + 2.0 * exp(-0.5 * d), 1.0, g.sun_color.w > 0.5);
+    return near * window * LIGHT_FALLOFF_K / (LIGHT_FALLOFF_K + x * x);
+}
+
+// Soft style: a SpotLight spreads well outside its cone in Studio.
+fn spot_spill(c: f32, cos_cut: f32) -> f32 {
+    if (g.sun_color.w < 0.5) { return 0.0; }
+    return 0.22 * smoothstep(cos_cut - 0.45, cos_cut + 0.05, c);
 }
 
 // Atmosphere: Studio's AdvSkyFS. The
@@ -1350,7 +1360,7 @@ fn local_light(l: Light, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         } else {
             cone = clamp((c - l.dir.w) / max(1.0 - l.dir.w, 1e-3), 0.0, 1.0);
         }
-        k *= cone * cone;
+        k *= max(cone * cone, spot_spill(c, l.dir.w));
         if (kind > 1.5) {
             // Surface lights shine from the whole face: wrapped by its size.
             k *= step(0.0, c);
@@ -1509,7 +1519,7 @@ fn local_pbr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32,
             } else {
                 cone = clamp((c - light.dir.w) / max(1.0 - light.dir.w, 1e-3), 0.0, 1.0);
             }
-            k *= cone * cone;
+            k *= max(cone * cone, spot_spill(c, light.dir.w));
             if (kind > 1.5) {
                 k *= step(0.0, c);
                 ndl = clamp(dot(n, direction) + sqrt(light.extra.x * light.extra.y) / max(d, 1e-3), 0.0, 1.0);
@@ -2789,7 +2799,7 @@ fn part_shade(in: PartOut) -> vec4<f32> {
 //#if STANDARD_BINDINGS
             var scene = vec4<f32>(0.0);
             if (alpha < 0.999) { scene = glass_scene_at(pd.rel, n, alpha); }
-            let tinted = scene.rgb * mix(vec3<f32>(1.0), sqrt(max(pd.color.rgb, vec3<f32>(0.0))), clamp(2.0 * alpha, 0.0, 1.0));
+            let tinted = scene.rgb * mix(vec3<f32>(1.0), sqrt(max(pd.color.rgb, vec3<f32>(0.0))), alpha * alpha); // clearer refractive glass at Transparency >= 0.5 (shockwave/distortion trick), tint grows with opacity
             // GlassTransparentFS.8 _1111 includes alpha once here and
             // once in the scene composite below (the shader's intentional a²).
             let lit = mix(light * base * a, reflection, refl);
@@ -3518,7 +3528,7 @@ fn local_grass_lights(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, tip_ao: f32)
             } else {
                 cone = clamp((c - light.dir.w) / max(1.0 - light.dir.w, 1e-3), 0.0, 1.0);
             }
-            atten *= cone * cone;
+            atten *= max(cone * cone, spot_spill(c, light.dir.w));
             if (kind > 1.5) {
                 atten *= step(0.0, c);
             }

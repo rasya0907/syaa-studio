@@ -141,6 +141,8 @@ impl Account {
     pub(crate) fn play_copy(&self) -> Self {
         let mut copy = Self::new();
         copy.profile = self.profile.clone();
+        copy.config = self.config.clone();
+        copy.source = self.source;
         copy.client = self.client.clone();
         copy.state = self.state.clone();
         copy.restored = self.restored;

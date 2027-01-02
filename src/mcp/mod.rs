@@ -659,7 +659,7 @@ impl Mcp {
         let want = self.wanted();
         let port = self.env_port.unwrap_or(self.settings.port);
         {
-            let mut s = self.shared.lock().unwrap();
+            let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             s.token = self.settings.token.clone();
             s.require_token = self.settings.require_token;
             s.ctx = Some(ctx.clone());
@@ -667,7 +667,7 @@ impl Mcp {
         // A port change restarts it.
         if self.server.as_ref().is_some_and(|s| !(port..port.saturating_add(settings::PORT_TRIES)).contains(&s.port)) {
             self.server = None;
-            self.shared.lock().unwrap().clients.clear();
+            self.shared.lock().unwrap_or_else(|e| e.into_inner()).clients.clear();
         }
         if want && self.server.is_none() && self.error.is_none() {
             match Server::start(port, settings::PORT_TRIES, self.shared.clone()) {
@@ -734,7 +734,7 @@ impl Mcp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.server = None;
-            self.shared.lock().unwrap().clients.clear();
+            self.shared.lock().unwrap_or_else(|e| e.into_inner()).clients.clear();
         }
         // Calls still queued or running get an answer.
         let pending = std::mem::take(&mut self.pending);

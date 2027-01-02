@@ -368,8 +368,56 @@ fn parse_recent_lines(text: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A picked-file copy the OS bridge made inside app storage (Android
+/// `files/imports/<name>`, iOS `Documents/Imported/pick_<ms>/<name>` or the
+/// share-sheet `Inbox`). It is a temporary hand-off, not the user's file:
+/// it must never be remembered in Recent, where it would keep showing up
+/// after the original was deleted from Downloads/Files.
+pub fn is_transient_import_path(p: &std::path::Path) -> bool {
+    let parent = p.parent().and_then(|d| d.file_name()).and_then(|n| n.to_str());
+    let grandparent = p
+        .parent()
+        .and_then(|d| d.parent())
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str());
+    matches!(parent, Some("imports" | "Inbox"))
+        || (grandparent == Some("Imported") && parent.is_some_and(|d| d.starts_with("pick_")))
+}
+
+/// Drops entries whose file/folder no longer exists, so a deleted `.rbxm`
+/// stops haunting Recent as a dimmed "Missing" card. Returns what was cut.
+fn prune_missing_recent(recent: &mut Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    recent.retain(|p| {
+        if p.exists() {
+            true
+        } else {
+            removed.push(p.clone());
+            false
+        }
+    });
+    removed
+}
+
 fn load_recent() -> Vec<PathBuf> {
-    parse_recent_lines(&std::fs::read_to_string(recent_file()).unwrap_or_default())
+    let mut recent = parse_recent_lines(&std::fs::read_to_string(recent_file()).unwrap_or_default());
+    let removed = prune_missing_recent(&mut recent);
+    #[cfg(target_arch = "wasm32")]
+    let _ = &removed;
+    // Persist the prune so the dead entries do not come back next launch.
+    #[cfg(not(target_arch = "wasm32"))]
+    if !removed.is_empty() && std::env::var_os("RUSTUDIO_NO_RECENT").is_none() {
+        let dead: std::collections::HashSet<PathBuf> = removed.into_iter().collect();
+        if let Ok((updated, _)) = edit_recent_file(&recent_file(), |list| {
+            list.retain(|p| !dead.contains(p));
+            None
+        }) {
+            let mut updated = updated;
+            prune_missing_recent(&mut updated);
+            return updated;
+        }
+    }
+    recent
 }
 
 fn insert_recent(recent: &mut Vec<PathBuf>, p: PathBuf) -> Option<PathBuf> {
@@ -384,6 +432,13 @@ fn insert_recent(recent: &mut Vec<PathBuf>, p: PathBuf) -> Option<PathBuf> {
 /// Returns the displaced entry so its cached preview can be discarded.
 pub fn remember_recent(ui: &mut UiState, p: &std::path::Path) -> Option<PathBuf> {
     if std::env::var_os("RUSTUDIO_NO_RECENT").is_some() {
+        return None;
+    }
+    // Picked-file copies inside app storage are temporary hand-offs; forget
+    // any stale entry instead of remembering the copy (see above).
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    if is_transient_import_path(p) {
+        forget_recent(ui, p);
         return None;
     }
     update_recent(&mut ui.recent, |recent| insert_recent(recent, p.to_path_buf()))
@@ -941,5 +996,31 @@ mod tests {
             .collect();
         let parsed = parse_recent_lines(&lines);
         assert_eq!(parsed.len(), MAX_RECENT_FILES);
+    }
+
+    #[test]
+    fn missing_recent_entries_are_pruned_and_import_copies_are_transient() {
+        let dir = std::env::temp_dir().join(format!("rustudio-recent-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let alive = dir.join("Alive.rbxm");
+        std::fs::write(&alive, []).unwrap();
+        let mut recent = vec![dir.join("Deleted.rbxm"), alive.clone()];
+        let removed = prune_missing_recent(&mut recent);
+        assert_eq!(recent, vec![alive]);
+        assert_eq!(removed.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+
+        assert!(is_transient_import_path(std::path::Path::new(
+            "/data/user/0/id.syaahub.studio/files/imports/Model.rbxm"
+        )));
+        assert!(is_transient_import_path(std::path::Path::new(
+            "/var/mobile/Containers/Data/Application/X/Documents/Imported/pick_123/Model.rbxm"
+        )));
+        assert!(is_transient_import_path(std::path::Path::new(
+            "/var/mobile/Containers/Data/Application/X/Documents/Inbox/Model.rbxm"
+        )));
+        assert!(!is_transient_import_path(std::path::Path::new(
+            "/storage/emulated/0/Download/Model.rbxm"
+        )));
     }
 }

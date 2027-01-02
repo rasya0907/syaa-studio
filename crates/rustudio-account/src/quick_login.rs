@@ -126,15 +126,20 @@ impl QuickLogin {
             return Err(err(format!("Pengecekan kode masuk ke Roblox gagal (HTTP {status}). Tetap di jaringan yang sama, nanti dicoba lagi otomatis.")));
         }
         let v: serde_json::Value = serde_json::from_str(&text)?;
-        Ok(match v.get("status").and_then(|s| s.as_str()).unwrap_or("") {
-            "UserLinked" => QuickStatus::UserLinked(
+        match v.get("status").and_then(|s| s.as_str()).unwrap_or("") {
+            "UserLinked" => Ok(QuickStatus::UserLinked(
                 v.get("accountName").and_then(|s| s.as_str()).filter(|s| !s.is_empty()).map(str::to_owned),
-            ),
-            "Validated" => QuickStatus::Validated,
-            "Cancelled" => QuickStatus::Cancelled,
-            "Created" => QuickStatus::Created,
-            _ => QuickStatus::Expired,
-        })
+            )),
+            "Validated" => Ok(QuickStatus::Validated),
+            "Cancelled" => Ok(QuickStatus::Cancelled),
+            "Created" => Ok(QuickStatus::Created),
+            // A status we do not know yet is a transient/transition state,
+            // not proof the code expired: surface it as a retryable error so
+            // `wait` backs off and polls again instead of cancelling login.
+            other => Err(err(format!(
+                "Status kode masuk belum dikenal ({other:?}). Tetap di jaringan yang sama, nanti dicoba lagi otomatis."
+            ))),
+        }
     }
 
     /// One attempt at trading a confirmed code for a session. The bool in
@@ -142,11 +147,9 @@ impl QuickLogin {
     /// confirmed code to the network it was confirmed from, and on iOS the
     /// first exchange after returning from Safari often lands on a changed
     /// network (Wi-Fi/cellular switch, Private Relay, a stale socket) and
-    /// answers 403 "The network changed during sign-in". That refusal is
-    /// transient once the network settles, so it must be retried with the
-    /// same confirmed code instead of abandoning a sign-in Roblox already
-    /// approved in the browser.
-    fn finish_once(&self) -> std::result::Result<String, (crate::Error, bool)> {
+    /// answers 403 "The network changed during sign-in". Roblox asks for a new code
+    /// then, so only one quick retry is worthwhile before failing fast.
+    fn finish_once(&self) -> std::result::Result<String, (crate::Error, usize)> {
         // A fresh agent per attempt: no pooled connection from before the
         // app was backgrounded, whose source address may be the old network.
         let agent = session_agent();
@@ -157,7 +160,7 @@ impl QuickLogin {
                 Ok(r) => r,
                 // A transport failure here (socket cut while switching
                 // apps) is exactly the transient case worth retrying.
-                Err(e) => return Err((e, true)),
+                Err(e) => return Err((e, 6)),
             };
             let fresh = r.headers().get("x-csrf-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
             let cookie = r
@@ -180,27 +183,38 @@ impl QuickLogin {
                 continue;
             }
             if challenged {
-                return Err((err("Roblox minta verifikasi tambahan untuk masuk ini. Selesaikan verifikasi di browser, lalu coba masuk lagi."), false));
+                return Err((err("Roblox minta verifikasi tambahan untuk masuk ini. Selesaikan verifikasi di browser, lalu coba masuk lagi."), 0));
             }
             let network_changed = status == 403
                 && roblox_error(&text).is_some_and(|m| m.to_ascii_lowercase().contains("network changed"));
-            let retryable = network_changed || status == 429 || status >= 500;
+            // 403 network-changed: Roblox says start again with a new code,
+            // so the confirmed code is likely dead. At most 2 quick total
+            // attempts (one retry in case the network just settled), then
+            // fail fast asking for a new code instead of burning ~33s.
+            // 429/5xx are genuinely transient: more attempts, with backoff.
+            let max_attempts = if network_changed {
+                2
+            } else if status == 429 || status >= 500 {
+                6
+            } else {
+                0
+            };
             let msg = if network_changed {
-                "Jaringan berubah saat masuk, jadi Roblox menolak pertukaran kode yang sudah kamu setujui. Tetap di jaringan yang sama (jangan ganti Wi-Fi/data/VPN), lalu coba lagi dengan kode baru kalau masih gagal.".to_string()
+                "Jaringan berubah saat masuk, jadi Roblox menolak kode ini. Minta kode baru dan tetap di jaringan yang sama (jangan ganti Wi-Fi/data/VPN/Private Relay) dari awal sampai selesai.".to_string()
             } else {
                 format!(
                     "Roblox belum menyelesaikan masuk (HTTP {status}{}). Coba lagi sebentar lagi.",
                     roblox_error(&text).map(|m| format!(": {m}")).unwrap_or_default()
                 )
             };
-            return Err((err(msg), retryable));
+            return Err((err(msg), max_attempts));
         }
-        Err((err("Roblox terus menolak kode masuk. Coba lagi dengan kode baru."), true))
+        Err((err("Roblox terus menolak kode masuk. Coba lagi dengan kode baru."), 2))
     }
 
     /// Trades a confirmed code for a session: the `.ROBLOSECURITY` value.
-    /// Retries transient refusals (403 network-changed, 429, 5xx, transport
-    /// cuts) with the same confirmed code, waiting out app suspension so
+    /// Retries transient refusals (429, 5xx, transport cuts; 403
+    /// network-changed only once, fast) waiting out app suspension so
     /// polling/exchange resumes when the app returns to the foreground.
     pub fn finish(&self) -> Result<String> {
         self.finish_retry(&|| false)
@@ -208,12 +222,17 @@ impl QuickLogin {
 
     fn finish_retry(&self, stop: &dyn Fn() -> bool) -> Result<String> {
         let mut last: Option<crate::Error> = None;
-        for attempt in 0..12 {
+        let mut max_attempts = 6usize;
+        let mut attempt = 0usize;
+        while attempt < max_attempts {
             if attempt > 0 {
-                // Back off while the network settles; pause entirely while
-                // backgrounded so attempts are not burned in Safari.
+                // Quick retry first (network may just have settled), then
+                // exponential backoff for 429/5xx/transport failures. Pause
+                // entirely while backgrounded so attempts are not burned in
+                // Safari. 250ms units: 1s, 2s, 4s, 8s, 16s.
+                let units = (4usize << (attempt - 1).min(4)).min(64);
                 let mut waited = 0;
-                while waited < 12 {
+                while waited < units {
                     if stop() {
                         return Err(err("Masuk dibatalkan."));
                     }
@@ -225,9 +244,13 @@ impl QuickLogin {
             }
             match self.finish_once() {
                 Ok(c) => return Ok(c),
-                Err((e, false)) => return Err(e),
-                Err((e, true)) => last = Some(e),
+                Err((e, 0)) => return Err(e),
+                Err((e, cap)) => {
+                    max_attempts = max_attempts.min(cap.max(attempt + 1));
+                    last = Some(e);
+                }
             }
+            attempt += 1;
         }
         Err(last.unwrap_or_else(|| err("Roblox belum menyelesaikan masuk. Coba lagi dengan kode baru.")))
     }
@@ -242,7 +265,7 @@ impl QuickLogin {
         // Roblox quick-login codes live ~5 minutes; on mobile, transient DNS /
         // socket errors while switching to/from the browser should not abort
         // the login flow after 10 seconds.
-        let max_errs: u32 = if cfg!(any(target_os = "android", target_os = "ios")) { 90 } else { 5 };
+        let max_errs: u32 = if cfg!(any(target_os = "android", target_os = "ios")) { 30 } else { 5 };
         loop {
             if stop() {
                 return Ok(None);
@@ -268,7 +291,13 @@ impl QuickLogin {
                     if consecutive_errs >= max_errs {
                         return Err(e);
                     }
-                    for _ in 0..8 {
+                    // Exponential backoff, longer on 429 so we stop feeding
+                    // the rate limit: 2s, 4s, 8s, 16s, then 30s cap
+                    // (429 starts at 8s). 250ms units.
+                    let msg = e.to_string();
+                    let base: u32 = if msg.contains("429") { 32 } else { 8 };
+                    let units = (base << (consecutive_errs - 1).min(4)).min(120);
+                    for _ in 0..units {
                         if stop() {
                             return Ok(None);
                         }

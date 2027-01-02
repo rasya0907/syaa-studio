@@ -2782,10 +2782,24 @@ public class RustudioActivity extends NativeActivity {
         if (!importsDir.exists()) {
             importsDir.mkdirs();
         }
+        // Picked-file copies are a temporary hand-off. Prune week-old ones
+        // so deleted originals do not pile up inside app storage forever.
+        // (Model copies are removed by Rust right after import; place
+        // copies stay because they are the open document's save target.)
+        File[] stale = importsDir.listFiles();
+        if (stale != null) {
+            long cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000;
+            for (File f : stale) {
+                if (f.isFile() && f.lastModified() < cutoff) {
+                    f.delete();
+                }
+            }
+        }
         File dst = new File(importsDir, name);
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(dst)) {
             if (in == null) {
+                dst.delete();
                 return null;
             }
             byte[] buf = new byte[65536];
@@ -2795,6 +2809,7 @@ public class RustudioActivity extends NativeActivity {
             }
             return dst.getAbsolutePath();
         } catch (Exception e) {
+            dst.delete();
             Log.e(TAG, "Failed to copy URI " + uri, e);
             return null;
         }
@@ -3084,7 +3099,7 @@ public class RustudioActivity extends NativeActivity {
                         return;
                     } catch (Exception second) {
                         Log.w(TAG, "ACTION_VIEW on DocumentsProvider root failed", second);
-                        result[0] = "ERR:Open the Files app and choose Rustudio to browse this folder";
+                        result[0] = "ERR:Open the Files app and choose Syaa Studio to browse this folder";
                     }
                 } else {
                     Intent viewFile = new Intent(Intent.ACTION_VIEW, docUri);
@@ -3130,7 +3145,7 @@ public class RustudioActivity extends NativeActivity {
             return "";
         }
         ContentResolver resolver = getContentResolver();
-        String relDir = Environment.DIRECTORY_PICTURES + File.separator + "Rustudio";
+        String relDir = Environment.DIRECTORY_PICTURES + File.separator + "Syaa Studio";
         ContentValues values = new ContentValues();
         values.put(MediaStore.Images.Media.DISPLAY_NAME, src.getName());
         values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
@@ -3158,7 +3173,7 @@ public class RustudioActivity extends NativeActivity {
             ContentValues done = new ContentValues();
             done.put(MediaStore.Images.Media.IS_PENDING, 0);
             resolver.update(itemUri, done, null, null);
-            return "Pictures/Rustudio/" + src.getName();
+            return "Pictures/Syaa Studio/" + src.getName();
         } catch (Exception e) {
             Log.w(TAG, "saveScreenshotToGallery failed", e);
             if (itemUri != null) {

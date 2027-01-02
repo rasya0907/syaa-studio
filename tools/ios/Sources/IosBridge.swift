@@ -3024,6 +3024,22 @@ private final class RustudioIosBridge: NSObject {
             return retainAndReturnOriginal()
         }
         let imported = docs.appendingPathComponent("Imported", isDirectory: true)
+        // Picked-file copies are a temporary hand-off. Prune week-old slots
+        // so deleted originals do not pile up inside the container forever.
+        // (Model copies are removed by Rust right after import; place
+        // copies stay because they are the open document's save target.)
+        if let slots = try? fm.contentsOfDirectory(
+            at: imported, includingPropertiesForKeys: [.contentModificationDateKey]
+        ) {
+            let cutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
+            for slot in slots where slot.lastPathComponent.hasPrefix("pick_") {
+                let modified = (try? slot.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate
+                if let modified, modified < cutoff {
+                    try? fm.removeItem(at: slot)
+                }
+            }
+        }
         let stamp = Int64(Date().timeIntervalSince1970 * 1000.0)
         let rawName = resolvedURL.lastPathComponent.isEmpty ? url.lastPathComponent : resolvedURL.lastPathComponent
         let fileName = rawName.isEmpty ? "imported_file" : rawName

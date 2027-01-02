@@ -288,13 +288,13 @@ fn relay_worker(
 ) {
     let mut attempt: u32 = 0;
     let sid_tag = {
-        let st = shared.lock().unwrap();
+        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
         sid_prefix(&st.session_id).to_string()
     };
 
     loop {
         {
-            let mut st = shared.lock().unwrap();
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             if attempt == 0 {
                 st.state = WebState::Connecting;
             }
@@ -307,7 +307,7 @@ fn relay_worker(
             Ok(mut ws) => {
                 configure_stream(ws.get_mut());
                 let reg = {
-                    let st = shared.lock().unwrap();
+                    let st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     json!({
                         "type": "register",
                         "session": st.session_id,
@@ -321,7 +321,7 @@ fn relay_worker(
                 if let Err(e) = ws.send(Message::Text(reg.into())) {
                     attempt = attempt.saturating_add(1);
                     log::warn!(target: "rustudio::mcp", "relay register send failed (sid={sid_tag}, attempt={attempt}): {e}");
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.state = WebState::Reconnecting {
                         attempt,
                         reason: format!("register failed: {e}"),
@@ -339,7 +339,7 @@ fn relay_worker(
                 attempt = attempt.saturating_add(1);
                 log::warn!(target: "rustudio::mcp", "relay connect failed (sid={sid_tag}, attempt={attempt}): {e}");
                 {
-                    let mut st = shared.lock().unwrap();
+                    let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                     st.state = WebState::Reconnecting {
                         attempt,
                         reason: e.to_string(),
@@ -467,7 +467,7 @@ fn relay_worker(
                         }
                     }
                     if !registered {
-                        let st = shared.lock().unwrap();
+                        let st = shared.lock().unwrap_or_else(|e| e.into_inner());
                         match &st.state {
                             WebState::Connected => registered = true,
                             WebState::Error(_) => break 'connected,
@@ -513,7 +513,7 @@ fn relay_worker(
         }
 
         let is_fatal = {
-            let mut st = shared.lock().unwrap();
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             if matches!(st.state, WebState::Error(_)) {
                 true
             } else {
@@ -574,7 +574,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
     match kind {
         "registered" => {
             *attempt = 0;
-            let mut st = shared.lock().unwrap();
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             st.state = WebState::Connected;
             if let Some(u) = msg.get("mcp_url").and_then(|v| v.as_str()) {
                 st.mcp_url = Some(u.to_string());
@@ -588,7 +588,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
             None
         }
         "clients" => {
-            let mut st = shared.lock().unwrap();
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             let now = Instant::now();
             if let Some(arr) = msg.get("clients").and_then(|v| v.as_array()) {
                 st.clients = arr
@@ -622,7 +622,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                 .to_string();
             let client_id = msg.get("client_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             if !auth_id.is_empty() {
-                let mut st = shared.lock().unwrap();
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if !st.auth_requests.iter().any(|a| a.auth_id == auth_id) {
                     log::info!(
                         target: "rustudio::mcp",
@@ -668,7 +668,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                     return Some(json!({ "type": "response", "id": req_id, "response": resp }).to_string());
                 }
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                let mut st = shared.lock().unwrap();
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
                 log::info!(
                     target: "rustudio::mcp",
                     "tool call queued (sid={}, tool={name}, client={client})",
@@ -683,7 +683,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                 st.repaint();
                 None
             } else {
-                let info = shared.lock().unwrap().info.clone();
+                let info = shared.lock().unwrap_or_else(|e| e.into_inner()).info.clone();
                 let mut unused = |_: &str, _: J| ToolResult::error("unexpected sync tool call");
                 let reply = handle_message(&rpc, &info, &mut unused);
                 let out = json!({
@@ -693,7 +693,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                     "initialized": reply.initialized,
                 })
                 .to_string();
-                shared.lock().unwrap().repaint();
+                shared.lock().unwrap_or_else(|e| e.into_inner()).repaint();
                 Some(out)
             }
         }
@@ -703,7 +703,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                 .and_then(|v| v.as_str())
                 .unwrap_or("relay error")
                 .to_string();
-            let mut st = shared.lock().unwrap();
+            let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             log::warn!(
                 target: "rustudio::mcp",
                 "relay error (sid={}): {message}",
@@ -800,29 +800,29 @@ impl WebTransport {
     }
 
     pub fn state(&self) -> WebState {
-        self.shared.lock().unwrap().state.clone()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).state.clone()
     }
 
     pub fn mcp_url(&self) -> Option<String> {
-        self.shared.lock().unwrap().mcp_url.clone()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).mcp_url.clone()
     }
 
     pub fn clients(&self) -> Vec<ClientInfo> {
-        self.shared.lock().unwrap().clients.clone()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).clients.clone()
     }
 
     pub fn oauth_clients(&self) -> Vec<OAuthClient> {
-        self.shared.lock().unwrap().oauth_clients.clone()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).oauth_clients.clone()
     }
 
     pub fn session_id(&self) -> String {
-        self.shared.lock().unwrap().session_id.clone()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).session_id.clone()
     }
 
     /// Updates token / require_token / place info and syncs to the relay.
     pub fn sync_settings(&mut self, token: &str, require_token: bool, info: &J, ctx: &egui::Context) {
         let (changed, was_error) = {
-            let mut st = self.shared.lock().unwrap();
+            let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
             st.ctx = Some(ctx.clone());
             let changed = st.token != token || st.require_token != require_token || st.info != *info;
             let was_error = matches!(st.state, WebState::Error(_));
@@ -858,16 +858,16 @@ impl WebTransport {
     }
 
     pub fn has_pending_work(&self) -> bool {
-        let st = self.shared.lock().unwrap();
+        let st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         !st.incoming_jobs.is_empty() || !st.auth_requests.is_empty()
     }
 
     pub fn drain_jobs(&mut self) -> Vec<Job> {
-        self.shared.lock().unwrap().incoming_jobs.drain(..).collect()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).incoming_jobs.drain(..).collect()
     }
 
     pub fn drain_auth_requests(&mut self) -> Vec<PendingAuth> {
-        self.shared.lock().unwrap().auth_requests.drain(..).collect()
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).auth_requests.drain(..).collect()
     }
 
     pub fn send_tool_result(&self, req_id: &str, rpc_id: &J, r: ToolResult) {

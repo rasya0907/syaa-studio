@@ -2061,7 +2061,7 @@ impl Editor {
                 // worker pool doesn't all race into duplicate 403 uploads simultaneously.
                 let start_idx = if !session.csrf_token_held() && total > 1 {
                     let entry = run_one(&session, 0);
-                    slots.lock().unwrap()[0] = Some(entry);
+                    slots.lock().unwrap_or_else(|e| e.into_inner())[0] = Some(entry);
                     1
                 } else {
                     0
@@ -2102,7 +2102,7 @@ impl Editor {
                             ms: t0.elapsed().as_millis(),
                             result,
                         };
-                        slots.lock().unwrap()[idx] = Some(entry);
+                        slots.lock().unwrap_or_else(|e| e.into_inner())[idx] = Some(entry);
                     }) {
                         handles.push(h);
                     }

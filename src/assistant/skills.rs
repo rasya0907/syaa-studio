@@ -164,8 +164,47 @@ pub fn list_in(root: &Path) -> Vec<Skill> {
     out
 }
 
+
+/// Built-in AAA skills shipped with Syaa Studio (always available unless the
+/// user turns them off; a user skill with the same name wins).
+pub const BUILTIN_SKILLS: &[(&str, &str, &str)] = &[
+    (
+        "aaa-vfx",
+        "Build multi-layer AAA combat/anime VFX: core flash, shockwave, sparks, flipbook smoke, trails/beams, light + camera shake, verified visually.",
+        "# AAA VFX\n\nBuild effects as structured, editable assets under ReplicatedStorage > VFX > <SkillName> (Parts, Emitters, Beams, Trails, Sounds, Animation, AmbientVFX across the arena); scripts only clone, Emit, tween and play. Never script-only effects confined to the cast area.\n\nLayers (5+, synchronised):\n1. Core/flash ParticleEmitter: LightEmission 1, Brightness 3-5, Lifetime 0.08-0.18, size grows fast then fades.\n2. Shockwave MeshPart or Beam ring tweened with TweenService Exponential Out (scale up, Transparency fade). Glass material Transparency 0.5-0.99 for distortion rings.\n3. Sparks/streaks: Orientation VelocityParallel, Squash 2, Drag 4, SpreadAngle 180,180.\n4. Smoke/aura/debris: FlipbookLayout Grid4x4, LightInfluence 0.7, LightEmission 0.2, Transparency 0 -> 0.2 -> 1.\n5. Trail/Beam on weapon or projectile with curved WidthScale and TextureSpeed.\n6. Temporary PointLight tweened to 0 + short camera shake + thin ColorCorrection/Blur pulse on impact.\n\nOne-shots use emitter:Emit(count), never Rate > 0. Clean up with Debris/task.delay. Run visuals on the client via RemoteEvent for 60 FPS. Verify: playtest, read_output, screenshot/record_view, fix until it truly looks AAA across sky, ground, textures and animation, not just the effect.",
+    ),
+    (
+        "aaa-animation",
+        "Author AAA character animation in Clip Editor+ (bee_* tools): anticipation, active strike, hitstop, follow-through, markers synced to VFX/SFX.",
+        "# AAA Animation\n\nUse Clip Editor+ tools: bee_inspect the rig first, bee_open the clip, bee_edit poses in batches, bee_sample to measure (planted feet must not slide; check loop seam first/last frames), bee_seek + screenshot/record_view to review, bee_clip save.\n\nFour phases: Anticipation (wind-up, weight shift) -> Active strike (fast snap) -> Hitstop (freeze ~0.05s on impact) -> Follow-through and recovery (overshoot, settle). Ease deliberately: EaseIn wind-up, Snappy strike, Smooth recovery. Add KeyframeMarkers SFX_Swing, VFX_Start, HitFrame so VFX and SFX sync to the exact frame. Animation must be smooth and perfect on device: no stiff poses, no feet through floor, no broken joints. Verify by recording, not by code alone.",
+    ),
+    (
+        "aaa-sfx",
+        "Layered spatial 3D SFX: transient + body + tail, pitch randomisation, SoundGroup compressor/reverb, rolloff, synced to animation markers.",
+        "# AAA SFX\n\nNever one plain Sound. Layer 2-3: Transient/crack + Body/whoosh + Tail/boom, stored as editable Sound instances with the VFX assets. PlaybackSpeed random 0.92-1.08 per cast. RollOffMode InverseTapered on an Attachment/BasePart for spatial 3D. Route through SoundService.SFX SoundGroup with CompressorSoundEffect + ReverbSoundEffect. Sync starts to animation markers (SFX_Swing, HitFrame). Verify audibly on device: IsLoaded/IsPlaying true is not proof; check SoundId, volume and rolloff if silent.",
+    ),
+];
+
+fn builtin_skills() -> Vec<Skill> {
+    BUILTIN_SKILLS
+        .iter()
+        .map(|(name, description, _)| Skill {
+            name: name.to_string(),
+            description: description.to_string(),
+            path: PathBuf::new(),
+        })
+        .collect()
+}
+
 pub fn list() -> Vec<Skill> {
-    dir().map(|d| list_in(&d)).unwrap_or_default()
+    let mut out = dir().map(|d| list_in(&d)).unwrap_or_default();
+    for b in builtin_skills() {
+        if !out.iter().any(|s| s.name == b.name) {
+            out.push(b);
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
 }
 
 /// The skills the user turned off, kept beside the skills folder (like
@@ -213,7 +252,8 @@ pub fn enabled_in(root: &Path) -> Vec<Skill> {
 }
 
 pub fn enabled() -> Vec<Skill> {
-    dir().map(|d| enabled_in(&d)).unwrap_or_default()
+    let off = disabled();
+    list().into_iter().filter(|s| !off.contains(&s.name)).collect()
 }
 
 /// Opens the skills folder in the file manager, creating it first.
@@ -249,6 +289,21 @@ pub fn load_in(root: &Path, name: &str) -> Result<String, String> {
 }
 
 pub fn load(name: &str) -> Result<String, String> {
+    if disabled().contains(name) {
+        return Err(format!(
+            "The user turned the \"{name}\" skill off, so it can't be loaded. If it would help, \
+             tell the user and ask them to turn it on under Skills in the Assistant menu."
+        ));
+    }
+    // A user skill with the same name wins over the built-in one.
+    if let Some(d) = dir() {
+        if list_in(&d).iter().any(|s| s.name == name) {
+            return load_in(&d, name);
+        }
+    }
+    if let Some((_, _, body)) = BUILTIN_SKILLS.iter().find(|(n, _, _)| *n == name) {
+        return Ok(body.to_string());
+    }
     match dir() {
         Some(d) => load_in(&d, name),
         None => Err("Skills are not available on this platform.".into()),
